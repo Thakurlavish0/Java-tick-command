@@ -58,58 +58,98 @@ if(NOT CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a")
         "structures and statically asserts sizeof(void*) == 8).")
 endif()
 
-if(CMAKE_ANDROID_API AND CMAKE_ANDROID_API LESS 28)
-    message(FATAL_ERROR "ANDROID_PLATFORM must be android-28 or newer (got ${CMAKE_ANDROID_API}).")
+if(CMAKE_ANDROID_API)
+    set(TICKCOMMAND_ANDROID_API "${CMAKE_ANDROID_API}")
+elseif(ANDROID_PLATFORM_LEVEL)
+    set(TICKCOMMAND_ANDROID_API "${ANDROID_PLATFORM_LEVEL}")
+elseif(ANDROID_PLATFORM MATCHES "android-([0-9]+)")
+    set(TICKCOMMAND_ANDROID_API "${CMAKE_MATCH_1}")
+else()
+    set(TICKCOMMAND_ANDROID_API "0")
+endif()
+
+if(TICKCOMMAND_ANDROID_API LESS 28)
+    message(FATAL_ERROR "ANDROID_PLATFORM must be android-28 or newer (got android-${TICKCOMMAND_ANDROID_API}).")
 endif()
 
 # ---------------------------------------------------------------------------
 # Preloader SDK headers (compile-time ABI verification only)
 # ---------------------------------------------------------------------------
 set(TICKCOMMAND_PRELOADER_TAG "0.2.2" CACHE STRING "preloader-android release tag to use for ABI checks")
+set(TICKCOMMAND_FMT_TAG "11.2.0" CACHE STRING "fmt release matching the version the Preloader SDK builds against")
 set(TICKCOMMAND_PRELOADER_SDK_DIR "" CACHE PATH
     "Existing preloader-android checkout; empty means download the pinned tag")
+set(TICKCOMMAND_PRELOADER_FMT_INCLUDE "" CACHE PATH
+    "Existing fmt include directory; empty means download the pinned release")
 option(TICKCOMMAND_REQUIRE_PRELOADER_SDK
     "Fail the build when the Preloader SDK headers cannot be obtained" ON)
 
-set(TICKCOMMAND_SDK_INCLUDE_DIR "")
+function(tickcommand_fetch_tarball url destination)
+    file(MAKE_DIRECTORY "${destination}")
+    get_filename_component(_archive "${url}" NAME)
+    set(_tarball "${destination}/${_archive}")
+    message(STATUS "Downloading ${url}")
+    file(DOWNLOAD "${url}" "${_tarball}" STATUS _status TLS_VERIFY ON)
+    list(GET _status 0 _code)
+    if(NOT _code EQUAL 0)
+        list(GET _status 1 _message)
+        message(WARNING "Download failed (${url}): ${_message}")
+        return()
+    endif()
+    file(ARCHIVE_EXTRACT INPUT "${_tarball}" DESTINATION "${destination}")
+endfunction()
+
+set(TICKCOMMAND_SDK_DOWNLOAD_DIR "${CMAKE_BINARY_DIR}/_preloader_sdk")
+
 if(TICKCOMMAND_PRELOADER_SDK_DIR)
     set(TICKCOMMAND_SDK_INCLUDE_DIR "${TICKCOMMAND_PRELOADER_SDK_DIR}/include")
 else()
-    set(_sdk_root "${CMAKE_BINARY_DIR}/_preloader_sdk/preloader-android-${TICKCOMMAND_PRELOADER_TAG}")
-    set(TICKCOMMAND_SDK_INCLUDE_DIR "${_sdk_root}/include")
+    set(TICKCOMMAND_SDK_INCLUDE_DIR
+        "${TICKCOMMAND_SDK_DOWNLOAD_DIR}/preloader-android-${TICKCOMMAND_PRELOADER_TAG}/include")
     if(NOT EXISTS "${TICKCOMMAND_SDK_INCLUDE_DIR}/pl/memory/Hook.hpp")
-        set(_tarball "${CMAKE_BINARY_DIR}/_preloader_sdk/preloader-android-${TICKCOMMAND_PRELOADER_TAG}.tar.gz")
-        file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/_preloader_sdk")
-        message(STATUS "Downloading preloader-android ${TICKCOMMAND_PRELOADER_TAG} headers")
-        file(DOWNLOAD
+        tickcommand_fetch_tarball(
             "https://github.com/LiteLDev/preloader-android/archive/refs/tags/${TICKCOMMAND_PRELOADER_TAG}.tar.gz"
-            "${_tarball}"
-            STATUS _download_status
-            TLS_VERIFY ON)
-        list(GET _download_status 0 _download_code)
-        if(NOT _download_code EQUAL 0)
-            list(GET _download_status 1 _download_message)
-            message(WARNING "Preloader SDK download failed: ${_download_message}")
-        else()
-            file(ARCHIVE_EXTRACT INPUT "${_tarball}" DESTINATION "${CMAKE_BINARY_DIR}/_preloader_sdk")
-        endif()
+            "${TICKCOMMAND_SDK_DOWNLOAD_DIR}")
     endif()
 endif()
 
-if(EXISTS "${TICKCOMMAND_SDK_INCLUDE_DIR}/pl/memory/Hook.hpp")
-    message(STATUS "Preloader SDK headers: ${TICKCOMMAND_SDK_INCLUDE_DIR}")
-    set(TICKCOMMAND_HAVE_PRELOADER_SDK ON)
+# pl/Logger.hpp (pulled in by pl/Mod.hpp) includes <fmt/format.h>; the SDK does
+# not vendor fmt, so the ABI check needs the matching fmt headers.
+if(TICKCOMMAND_PRELOADER_FMT_INCLUDE)
+    set(TICKCOMMAND_FMT_INCLUDE_DIR "${TICKCOMMAND_PRELOADER_FMT_INCLUDE}")
 else()
-    set(TICKCOMMAND_HAVE_PRELOADER_SDK OFF)
+    set(TICKCOMMAND_FMT_INCLUDE_DIR "${TICKCOMMAND_SDK_DOWNLOAD_DIR}/fmt-${TICKCOMMAND_FMT_TAG}/include")
+    if(NOT EXISTS "${TICKCOMMAND_FMT_INCLUDE_DIR}/fmt/format.h")
+        tickcommand_fetch_tarball(
+            "https://github.com/fmtlib/fmt/archive/refs/tags/${TICKCOMMAND_FMT_TAG}.tar.gz"
+            "${TICKCOMMAND_SDK_DOWNLOAD_DIR}")
+    endif()
+endif()
+
+set(TICKCOMMAND_HAVE_PRELOADER_SDK OFF)
+if(EXISTS "${TICKCOMMAND_SDK_INCLUDE_DIR}/pl/memory/Hook.hpp")
+    if(EXISTS "${TICKCOMMAND_FMT_INCLUDE_DIR}/fmt/format.h")
+        message(STATUS "Preloader SDK headers: ${TICKCOMMAND_SDK_INCLUDE_DIR}")
+        set(TICKCOMMAND_HAVE_PRELOADER_SDK ON)
+    else()
+        message(WARNING
+            "Preloader SDK headers were found but fmt is missing at "
+            "${TICKCOMMAND_FMT_INCLUDE_DIR}; skipping the compile-time ABI checks. "
+            "Pass -DTICKCOMMAND_PRELOADER_FMT_INCLUDE=<fmt include dir>.")
+    endif()
+endif()
+
+if(NOT TICKCOMMAND_HAVE_PRELOADER_SDK)
     if(TICKCOMMAND_REQUIRE_PRELOADER_SDK)
         message(FATAL_ERROR
-            "Preloader SDK headers not found at ${TICKCOMMAND_SDK_INCLUDE_DIR}. "
-            "Pass -DTICKCOMMAND_PRELOADER_SDK_DIR=<preloader-android checkout> or "
+            "Preloader SDK headers not usable (looked in ${TICKCOMMAND_SDK_INCLUDE_DIR}). "
+            "Pass -DTICKCOMMAND_PRELOADER_SDK_DIR=<checkout> and "
+            "-DTICKCOMMAND_PRELOADER_FMT_INCLUDE=<fmt include>, or build with "
             "-DTICKCOMMAND_REQUIRE_PRELOADER_SDK=OFF.")
     endif()
     message(WARNING
-        "Preloader SDK headers not found; building without the ABI static checks. "
-        "The runtime dlsym resolution in src/runtime/Host.cpp is unchanged.")
+        "Building without the Preloader SDK ABI static checks. The runtime dlsym "
+        "resolution in src/runtime/Host.cpp is unchanged.")
 endif()
 
 # ---------------------------------------------------------------------------
@@ -132,7 +172,11 @@ add_library(${MOD_LIBRARY_NAME} SHARED ${TICKCOMMAND_SOURCES})
 if(TICKCOMMAND_HAVE_PRELOADER_SDK)
     # Compile-time ABI assertions against the public SDK. Never linked.
     target_sources(${MOD_LIBRARY_NAME} PRIVATE src/runtime/SdkCompat.cpp)
-    target_include_directories(${MOD_LIBRARY_NAME} PRIVATE "${TICKCOMMAND_SDK_INCLUDE_DIR}")
+    # fmt is header-only for the ABI check: nothing from it is emitted, because
+    # SdkCompat.cpp only uses decltype/static_assert.
+    target_include_directories(${MOD_LIBRARY_NAME} PRIVATE
+        "${TICKCOMMAND_SDK_INCLUDE_DIR}"
+        "${TICKCOMMAND_FMT_INCLUDE_DIR}")
     target_compile_definitions(${MOD_LIBRARY_NAME} PRIVATE TICKCOMMAND_HAVE_PRELOADER_SDK=1)
 endif()
 
@@ -222,5 +266,5 @@ add_custom_target(levi_verify
     COMMENT "Verifying ${LEVI_PACKAGE_FILE}"
     VERBATIM)
 
-message(STATUS "TickCommand: ABI=${CMAKE_ANDROID_ARCH_ABI} platform=android-${CMAKE_ANDROID_API} "
+message(STATUS "TickCommand: ABI=${CMAKE_ANDROID_ARCH_ABI} platform=android-${TICKCOMMAND_ANDROID_API} "
                "library=lib${MOD_LIBRARY_NAME}.so package=${LEVI_PACKAGE_FILE}")
