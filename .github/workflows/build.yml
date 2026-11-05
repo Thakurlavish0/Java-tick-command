@@ -84,20 +84,10 @@ jobs:
             echo "================== end verification =================="
           } 2>&1 | tee -a build.log
 
-      - name: Report build summary on pull request
-        if: success() && github.event_name == 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Packaging tests against the compiled library
         run: |
-          tail -c 60000 build.log > summary.txt
-          {
-            echo "\`Build\` job **succeeded** on commit \`$GITHUB_SHA\`."
-            echo
-            echo '```'
-            cat summary.txt
-            echo '```'
-          } > summary-comment.md
-          gh pr comment "${{ github.event.pull_request.number }}" --body-file summary-comment.md
+          TICKCOMMAND_TEST_LIBRARY="$(find build-arm64-v8a -name 'libTickCommand.so' -print -quit)" \
+            python3 scripts/run_tests.py 2>&1 | tee -a build.log
 
       - name: Upload .levipack
         uses: actions/upload-artifact@v4
@@ -120,6 +110,21 @@ jobs:
           name: build-log
           path: build.log
           if-no-files-found: ignore
+
+      - name: Report build summary on pull request
+        if: success() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tail -c 60000 build.log > summary.txt
+          {
+            echo "\`Build\` job **succeeded** on commit \`$GITHUB_SHA\`."
+            echo
+            echo '```'
+            cat summary.txt
+            echo '```'
+          } > summary-comment.md
+          gh pr comment "${{ github.event.pull_request.number }}" --body-file summary-comment.md
 
       - name: Report failure on pull request
         if: failure() && github.event_name == 'pull_request'
