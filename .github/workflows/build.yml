@@ -68,16 +68,36 @@ jobs:
           so=$(find build-arm64-v8a -name 'libTickCommand.so' -print -quit)
           package=$(find build-arm64-v8a -maxdepth 1 -name '*.levipack' -print -quit)
           {
+            echo "==================== verification ===================="
             echo "library: $so"
+            sha256sum "$so"
             readelf -h "$so"
             readelf -dW "$so"
-            readelf --dyn-syms -W "$so"
+            readelf --dyn-syms -W "$so" | awk '$4=="FUNC" && $7!="UND"'
             readelf -lW "$so" | grep LOAD
+            file "$so" || true
             echo "package: $package"
+            sha256sum "$package"
             unzip -l "$package"
             unzip -p "$package" manifest.json
             unzip -t "$package"
+            echo "================== end verification =================="
           } 2>&1 | tee -a build.log
+
+      - name: Report build summary on pull request
+        if: success() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tail -c 60000 build.log > summary.txt
+          {
+            echo "\`Build\` job **succeeded** on commit \`$GITHUB_SHA\`."
+            echo
+            echo '```'
+            cat summary.txt
+            echo '```'
+          } > summary-comment.md
+          gh pr comment "${{ github.event.pull_request.number }}" --body-file summary-comment.md
 
       - name: Upload .levipack
         uses: actions/upload-artifact@v4
