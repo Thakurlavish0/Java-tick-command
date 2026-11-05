@@ -1,16 +1,19 @@
 {
+  "id": "TickCommand",
   "type": "preload-native",
   "name": "Tick Command",
   "author": "MrPokeG",
   "description": "Java-style tick controls for local Minecraft Bedrock worlds.",
   "version": "1.0.0",
-  "entry": "TickCommand.so",
+  "entry": "libTickCommand.so",
   "icon": "icon.png",
-  "overwrite_files": [
-    "icon.png"
-  ],
   "minecraft_versions": [
     "1.26.60*",
     "26.60*"
-  ]
+  ],
+  "overwrite_files": [
+    "icon.png"
+  ],
+  "overwrite_folders": [],
+  "license": "See package-license.json for the license records of this package."
 }

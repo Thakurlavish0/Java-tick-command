@@ -1,0 +1,96 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build arm64-v8a .levipack
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install NDK, CMake and Ninja
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build
+          sdkmanager "platforms;android-34" "ndk;28.2.13676358"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      - name: Toolchain versions
+        run: |
+          cmake --version
+          ninja --version
+          python3 --version
+          cat "$ANDROID_NDK_HOME/source.properties"
+
+      - name: Run packaging tests
+        run: python3 scripts/run_tests.py
+
+      - name: Build, package and verify
+        run: |
+          chmod +x scripts/build_android.sh
+          python3 scripts/build_android.py --clean 2>&1 | tee build.log
+
+      - name: Inspect ELF and package contents
+        run: |
+          so=$(find build-arm64-v8a -name 'libTickCommand.so' -print -quit)
+          echo "library: $so"
+          readelf -h "$so"
+          readelf -dW "$so"
+          readelf --dyn-syms -W "$so" | awk '$4=="FUNC" && $7!="UND"'
+          readelf -lW "$so" | grep LOAD
+          package=$(find build-arm64-v8a -maxdepth 1 -name '*.levipack' -print -quit)
+          echo "package: $package"
+          python3 - "$package" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              for info in archive.infolist():
+                  print(f"{info.file_size:>10}  {info.filename}")
+          PY
+          unzip -t "$package"
+
+      - name: Upload .levipack
+        uses: actions/upload-artifact@v4
+        with:
+          name: TickCommand-levipack
+          path: build-arm64-v8a/*.levipack
+          if-no-files-found: error
+
+      - name: Upload raw ARM64 library
+        uses: actions/upload-artifact@v4
+        with:
+          name: TickCommand-arm64-v8a-so
+          path: build-arm64-v8a/libTickCommand.so
+          if-no-files-found: error
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
+
+      - name: Publish release assets
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build-arm64-v8a/*.levipack
