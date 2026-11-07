@@ -63,7 +63,7 @@ ET_DYN = 3
 LICENSE_TEXT = """\
 Tick Command (TickCommand) - native LeviLauncher mod for Minecraft Bedrock on Android
 
-Copyright (C) 2025 MrPokeG
+Copyright (C) 2025 MrPokeG, Lavish Thakur
 
 This program is free software: you can redistribute it and/or modify it under
 the terms of the GNU General Public License as published by the Free Software
@@ -335,7 +335,7 @@ def build_package(args: argparse.Namespace) -> Path:
             "built_from": PROJECT_SOURCES,
         },
         "licenses": {
-            "TickCommand": {"license": PROJECT_LICENSE, "copyright": "Copyright (C) 2025 MrPokeG"},
+            "TickCommand": {"license": PROJECT_LICENSE, "copyright": "Copyright (C) 2025 MrPokeG, Lavish Thakur"},
             "LeviLauncher Preloader SDK": {
                 "license": "GPL-3.0-or-later",
                 "source": "https://github.com/LiteLDev/preloader-android",

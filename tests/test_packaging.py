@@ -67,8 +67,11 @@ class ManifestTests(unittest.TestCase):
 
     def test_manifest_metadata(self) -> None:
         self.assertEqual(self.manifest["id"], "TickCommand")
-        self.assertEqual(self.manifest["version"], "1.0.1")
+        self.assertEqual(self.manifest["version"], "1.0.2")
         self.assertIn("1.26.60*", self.manifest["minecraft_versions"])
+        self.assertIn("1.26.62*", self.manifest["minecraft_versions"])
+        self.assertIn("MrPokeG", self.manifest["author"])
+        self.assertIn("Lavish Thakur", self.manifest["author"])
 
     def test_overwrite_files_cover_package_payload(self) -> None:
         """Re-importing an update must refresh every non-entry file too."""

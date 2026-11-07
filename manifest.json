@@ -2,14 +2,16 @@
   "id": "TickCommand",
   "type": "preload-native",
   "name": "Tick Command",
-  "author": "MrPokeG",
+  "author": "MrPokeG, Lavish Thakur",
   "description": "Java-style tick controls for local Minecraft Bedrock worlds.",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "entry": "libTickCommand.so",
   "icon": "icon.png",
   "minecraft_versions": [
     "1.26.60*",
-    "26.60*"
+    "26.60*",
+    "1.26.62*",
+    "26.62*"
   ],
   "overwrite_files": [
     "icon.png",
