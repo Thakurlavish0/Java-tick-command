@@ -14,7 +14,7 @@ LeviLauncher Preloader (`libpreloader.so`) and distributed as a `.levipack`.
 | STL | `c++_shared` (`libc++_shared.so`, API namespace `__ndk1`) |
 | Preloader SDK | `LiteLDev/preloader-android` tag `0.2.2` (headers only, for ABI checks) |
 | Native library | `libTickCommand.so` |
-| Package | `TickCommand-1.0.1-arm64-v8a.levipack` |
+| Package | `TickCommand-1.0.2-arm64-v8a.levipack` |
 
 ---
 
@@ -23,7 +23,7 @@ LeviLauncher Preloader (`libpreloader.so`) and distributed as a `.levipack`.
 **Automatic (recommended)**
 
 1. Open LeviLauncher on the Android device.
-2. Download `TickCommand-1.0.1-arm64-v8a.levipack`
+2. Download `TickCommand-1.0.2-arm64-v8a.levipack`
    ([latest release](https://github.com/Thakurlavish0/Java-tick-command/releases/latest))
    or take it from the `TickCommand-levipack` GitHub Actions artifact.
 3. Import the file: LeviLauncher → mods/import, and pick the `.levipack`.
@@ -54,7 +54,8 @@ importer rejects packages with more than one shared object.
 * 64-bit Android device (arm64-v8a). armeabi-v7a is not supported by this mod.
 * A LeviLauncher build that ships the Preloader with the `0.2.2` public SDK surface
   (`pl::memory::hook` / `pl::memory::unhook`) and supports `preload-native` imports.
-* Minecraft Bedrock `1.26.60*` / `26.60*` as declared in `manifest.json`. The mod
+* Minecraft Bedrock `1.26.60*` / `26.60*` **and** `1.26.62*` / `26.62*` as declared in
+  `manifest.json` (26.62 ships its own hook signature set). The mod
   locates its hooks by signature scanning, not by fixed offsets, but the signatures and
   the internal structure offsets in `include/tickcommand/Layout.hpp` are version
   specific: on other versions the mod logs failures and stays inert instead of
@@ -100,7 +101,7 @@ cmake --build build-arm64-v8a --target levi_verify
 
 ```
 build-arm64-v8a/libTickCommand.so                            # stripped ARM64 shared object
-build-arm64-v8a/TickCommand-1.0.1-arm64-v8a.levipack         # installable package
+build-arm64-v8a/TickCommand-1.0.2-arm64-v8a.levipack         # installable package
 ```
 
 ### CMake options
@@ -108,7 +109,7 @@ build-arm64-v8a/TickCommand-1.0.1-arm64-v8a.levipack         # installable packa
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `MOD_ID` | `TickCommand` | runtime mod id (package directory name) |
-| `MOD_VERSION` | `1.0.1` | manifest version |
+| `MOD_VERSION` | `1.0.2` | manifest version |
 | `MOD_LIBRARY_NAME` | `TickCommand` | produces `lib<TickCommand>.so` |
 | `TICKCOMMAND_PRELOADER_TAG` | `0.2.2` | Preloader SDK tag used for the ABI check |
 | `TICKCOMMAND_PRELOADER_SDK_DIR` | *(empty)* | use a local preloader-android checkout |
@@ -154,7 +155,7 @@ and that no Minecraft or loader binary is inside the package.
 ```bash
 python3 scripts/run_tests.py
 TICKCOMMAND_TEST_LIBRARY=build-arm64-v8a/libTickCommand.so python3 scripts/run_tests.py
-python3 scripts/package_levipack.py verify build-arm64-v8a/TickCommand-1.0.1-arm64-v8a.levipack
+python3 scripts/package_levipack.py verify build-arm64-v8a/TickCommand-1.0.2-arm64-v8a.levipack
 ```
 
 `tests/test_packaging.py` covers manifest validation, ELF architecture checks, package
