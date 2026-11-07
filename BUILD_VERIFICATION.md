@@ -6,14 +6,14 @@ explicitly in [Limitations](#6-limitations).
 
 | Item | Value |
 | --- | --- |
-| Commit built | `a51c4f3` (26.60 fixes from `TickCommand26.60 fixed.zip`); `v1.0.0` was the pre-fix build from `dbaa8be` |
-| Workflow | [`.github/workflows/build.yml`](.github/workflows/build.yml) — runs `42335134392`, `42335138884` (`success`) |
+| Commit built | `cc72430` (26.60 fixes from `TickCommand26.60 fixed.zip`); `v1.0.0` was the pre-fix build from `dbaa8be` |
+| Workflow | [`.github/workflows/build.yml`](.github/workflows/build.yml) — runs `42335571653`, `42335752642` (`success`) |
 | Toolchain | Android NDK `28.2.13676358` (r28c), Clang 19.0.1, CMake ≥ 3.24, Ninja, Python 3.12 |
 | Target | `arm64-v8a`, `android-28`, `c++_shared` |
 | Library | `build-arm64-v8a/libTickCommand.so` — 131,576 bytes |
 | Library SHA-256 | `7eb147a2a91e5736daf1d22d8f2e6fcb80550d67222ccf57eb35c66e829a5c0b` (reproducible across runs) |
-| Package | `build-arm64-v8a/TickCommand-1.0.1-arm64-v8a.levipack` — 79,868 bytes |
-| Package SHA-256 | `5908d6084e19ae34c57d541d52788846dff8d951899d0e1742bd1b1e29148c37` (the `1.0.0`-named build; re-recorded after the version bump in the rerun) |
+| Package | `build-arm64-v8a/TickCommand-1.0.1-arm64-v8a.levipack` — 79,813 bytes |
+| Package SHA-256 | `fc77cf0d81d79c9f2206d27c6603a238123c8188b70a3c9067d0b82a5dcabe18` |
 | Release asset | <https://github.com/Thakurlavish0/Java-tick-command/releases/tag/v1.0.1> (previous: `v1.0.0`, pre-fix) |
 | CI artifacts | `TickCommand-levipack`, `TickCommand-arm64-v8a-so`, `build-log` |
 
