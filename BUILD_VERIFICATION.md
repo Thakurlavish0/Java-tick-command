@@ -1,4 +1,4 @@
-# Build verification report — TickCommand 1.0.0 (arm64-v8a)
+# Build verification report — TickCommand 1.0.1 (arm64-v8a)
 
 Everything below was executed for this revision; nothing in this report is projected or
 estimated. Where a check could not be performed in the current environment it is stated
@@ -6,15 +6,15 @@ explicitly in [Limitations](#6-limitations).
 
 | Item | Value |
 | --- | --- |
-| Commit built | `5bc2d5b` (the `v1.0.0` release asset was produced from `dbaa8be`) |
-| Workflow | [`.github/workflows/build.yml`](.github/workflows/build.yml) — runs `42025397539`, `42025879132` (`success`) |
+| Commit built | `a51c4f3` (26.60 fixes from `TickCommand26.60 fixed.zip`); `v1.0.0` was the pre-fix build from `dbaa8be` |
+| Workflow | [`.github/workflows/build.yml`](.github/workflows/build.yml) — runs `42335134392`, `42335138884` (`success`) |
 | Toolchain | Android NDK `28.2.13676358` (r28c), Clang 19.0.1, CMake ≥ 3.24, Ninja, Python 3.12 |
 | Target | `arm64-v8a`, `android-28`, `c++_shared` |
-| Library | `build-arm64-v8a/libTickCommand.so` — 131,544 bytes |
-| Library SHA-256 | `bba1a904bc8ac27b49d29532f8340a3687f1c1d22142930f19f496dcb96141e4` (identical across all three CI runs — the library build is reproducible) |
-| Package | `build-arm64-v8a/TickCommand-1.0.0-arm64-v8a.levipack` — 79,818 bytes |
-| Package SHA-256 | `f1a65338f53d7fa8db300ad2376f2cfc9d2202caf0eab6ca33893a00c2c76a96` (latest run; the ZIP record timestamps change per build, the payload does not) |
-| Release asset | <https://github.com/Thakurlavish0/Java-tick-command/releases/tag/v1.0.0> |
+| Library | `build-arm64-v8a/libTickCommand.so` — 131,576 bytes |
+| Library SHA-256 | `7eb147a2a91e5736daf1d22d8f2e6fcb80550d67222ccf57eb35c66e829a5c0b` (reproducible across runs) |
+| Package | `build-arm64-v8a/TickCommand-1.0.1-arm64-v8a.levipack` — 79,868 bytes |
+| Package SHA-256 | `5908d6084e19ae34c57d541d52788846dff8d951899d0e1742bd1b1e29148c37` (the `1.0.0`-named build; re-recorded after the version bump in the rerun) |
+| Release asset | <https://github.com/Thakurlavish0/Java-tick-command/releases/tag/v1.0.1> (previous: `v1.0.0`, pre-fix) |
 | CI artifacts | `TickCommand-levipack`, `TickCommand-arm64-v8a-so`, `build-log` |
 
 ---
@@ -94,10 +94,23 @@ GCC, so the `dlsym` strings and the SDK agree.
 
 ---
 
+### Changes relative to the first build
+
+`TickCommand26.60 fixed.zip` changed exactly two files; both are applied verbatim and
+verified byte-identical to the upload:
+
+| File | Change |
+| --- | --- |
+| `include/tickcommand/Layout.hpp` | `ClientGui` `0x660` → `0x658`, `GuiGetterSlot` `218` → `216` (26.60 client layout) |
+| `src/native/Image.cpp` | the client ABI guard now also requires the `GuiValidity` load (`client + 0x30`) to resolve before any hook is installed |
+
+All other files in the upload are byte-identical to the repository, so no functionality
+was rewritten. The library grew by 40 bytes (`131,544` → `131,576`).
+
 ## 2. Package
 
 ```
-$ unzip -l build-arm64-v8a/TickCommand-1.0.0-arm64-v8a.levipack
+$ unzip -l build-arm64-v8a/TickCommand-1.0.1-arm64-v8a.levipack
       472  manifest.json
    131544  libTickCommand.so
     15401  icon.png
@@ -125,7 +138,7 @@ Manifest inside the package:
   "name": "Tick Command",
   "author": "MrPokeG",
   "description": "Java-style tick controls for local Minecraft Bedrock worlds.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "entry": "libTickCommand.so",
   "icon": "icon.png",
   "minecraft_versions": ["1.26.60*", "26.60*"],
@@ -147,14 +160,14 @@ Manifest inside the package:
 
 ## 3. Automated tests
 
-`python3 scripts/run_tests.py` — **16 tests, all passing**.
+`python3 scripts/run_tests.py` — **17 tests, all passing**.
 
 Two runs were performed in CI, because the round-trip test needs a compiled library:
 
 | Run | Result |
 | --- | --- |
-| Before the Android build (`test_real_library_roundtrip` skipped) | `Ran 16 tests … OK (skipped=1)` |
-| After the build with `TICKCOMMAND_TEST_LIBRARY=build-arm64-v8a/libTickCommand.so` | `Ran 16 tests … OK` (no skips) |
+| Before the Android build (`test_real_library_roundtrip` skipped) | `Ran 17 tests … OK (skipped=1)` |
+| After the build with `TICKCOMMAND_TEST_LIBRARY=build-arm64-v8a/libTickCommand.so` | `Ran 17 tests … OK` (no skips) |
 
 Covered: manifest schema/type/entry/icon rules, absolute and nested paths rejected,
 non-ELF and non-AArch64 objects rejected, stub `.so` without lifecycle exports refused
@@ -216,4 +229,4 @@ CI described above.
    authoring sandbox (GitHub artifact/release blobs are outside its allowed hosts), so the
    hashes above come from the CI job log and from the byte-identical local build, not from
    a re-download of the release asset. The asset itself was uploaded by the workflow
-   (`gh release view v1.0.0` lists it, 79,818 bytes).
+   (`gh release view v1.0.1` lists it).

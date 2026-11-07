@@ -149,3 +149,4 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: build-arm64-v8a/*.levipack
+          fail_on_unmatched_files: true

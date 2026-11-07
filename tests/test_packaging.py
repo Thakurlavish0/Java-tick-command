@@ -67,7 +67,7 @@ class ManifestTests(unittest.TestCase):
 
     def test_manifest_metadata(self) -> None:
         self.assertEqual(self.manifest["id"], "TickCommand")
-        self.assertEqual(self.manifest["version"], "1.0.0")
+        self.assertEqual(self.manifest["version"], "1.0.1")
         self.assertIn("1.26.60*", self.manifest["minecraft_versions"])
 
     def test_overwrite_files_cover_package_payload(self) -> None:
