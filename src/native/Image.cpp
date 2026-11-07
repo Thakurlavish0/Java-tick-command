@@ -306,7 +306,8 @@ bool Image::resolve(Targets& output) {
     if (!usesLoad(systemsGetter, layout::LevelSystemsManager, 8, 32) ||
         !usesLoad(catchup, layout::EntitySystemsCollection, 8, 512)) return false;
     const auto guiGetter = read<std::uintptr_t>(reinterpret_cast<const void*>(client + layout::GuiGetterSlot * 8));
-    if (!usesLoad(guiGetter, layout::ClientGui, 8, 128)) return false;
+    if (!usesLoad(guiGetter, layout::ClientGui, 8, 128) ||
+        !usesLoad(guiGetter, layout::GuiValidity, 8, 128)) return false;
     bool serverCaller{}, clientCaller{};
     for (const auto& segment : segments) {
         if (!(segment.flags & PF_X) || segment.end - segment.begin < 8) continue;

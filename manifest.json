@@ -12,7 +12,9 @@
     "26.60*"
   ],
   "overwrite_files": [
-    "icon.png"
+    "icon.png",
+    "LICENSE",
+    "package-license.json"
   ],
   "overwrite_folders": [],
   "license": "See package-license.json for the license records of this package."

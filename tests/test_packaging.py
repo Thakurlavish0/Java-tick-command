@@ -70,6 +70,11 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(self.manifest["version"], "1.0.0")
         self.assertIn("1.26.60*", self.manifest["minecraft_versions"])
 
+    def test_overwrite_files_cover_package_payload(self) -> None:
+        """Re-importing an update must refresh every non-entry file too."""
+        expected = {"icon.png", "LICENSE", "package-license.json"}
+        self.assertTrue(expected.issubset(set(self.manifest["overwrite_files"])))
+
     def test_manifest_icon_exists(self) -> None:
         self.assertTrue(ICON_PATH.is_file())
         data = ICON_PATH.read_bytes()

@@ -13,3 +13,6 @@ out/
 .idea/
 __pycache__/
 *.pyc
+
+# files pulled in from connected apps / ad-hoc downloads
+google_drive/
