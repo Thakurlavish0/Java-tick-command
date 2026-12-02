@@ -1,4 +1,5 @@
 #include "Runtime.hpp"
+#include "native/Sound.hpp"
 #include "Log.hpp"
 #include "native/Commands.hpp"
 #include "native/Entity.hpp"
@@ -131,8 +132,10 @@ bool Runtime::installHooks() {
         host.install(reinterpret_cast<void*>(added), reinterpret_cast<void*>(&actorAddedDispatch), reinterpret_cast<void**>(&actorAddedOriginal));
     if (!complete) {
         host.removeAll();
+        Sound::get().forget();
         return false;
     }
+    Sound::get().install(host);
     installed = true;
     log(ANDROID_LOG_INFO, "TC-SPAWN-6 hooks installed; native render model arguments stay caller-owned; logs use tag TickCommand");
     return true;
@@ -153,6 +156,7 @@ bool Runtime::disable() {
     std::scoped_lock lock(lifecycleMutex);
     active.store(false, std::memory_order_release);
     renderLevel.store(nullptr, std::memory_order_release);
+    Sound::get().setScale(1.0f);
     epoch.fetch_add(1, std::memory_order_acq_rel);
     log(ANDROID_LOG_INFO, "disabled; native hooks passive, timers restore on owning update");
     {
@@ -709,16 +713,18 @@ void Runtime::advanceTimer(void* timer, float delta) {
     const auto elapsed = std::clamp(static_cast<double>(ticks) + alpha - previous, 0.0, 20.0);
     client.nativeAlpha = alpha;
     if (!std::isfinite(alpha) || !std::isfinite(nativeRate) || nativeRate <= 0 ||
-        !active.load(std::memory_order_acquire)) { client.slowClock = false; return; }
+        !active.load(std::memory_order_acquire)) { client.slowClock = false; Sound::get().setScale(1.0f); return; }
     const auto state = snapshot();
     if (!state.available || state.generation != client.generation || !client.movementReady || stepping >= 0) {
         client.slowClock = false;
         client.phase = alpha;
         client.inputHandler = nullptr;
+        Sound::get().setScale(1.0f);
         return;
     }
     client.inputClock += elapsed * 20.0 / nativeRate;
     const auto rate = state.frozen || state.sprinting ? 20.0f : std::min(20.0f, state.rate);
+    Sound::get().setScale((state.frozen || state.sprinting ? nativeRate : state.rate) / nativeRate);
     ++client.diagnostics.timerFrames;
     if (rate >= nativeRate) {
         client.slowClock = false;
@@ -986,6 +992,7 @@ void Runtime::destroy(void* minecraft) {
     }
     if (minecraft == client.minecraft) {
         renderLevel.store(nullptr, std::memory_order_release);
+        Sound::get().setScale(1.0f);
         log(ANDROID_LOG_INFO, "client Minecraft destroyed mc=%p level=%p", minecraft, client.level);
         client = {};
     }

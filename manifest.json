@@ -4,14 +4,16 @@
   "name": "Tick Command",
   "author": "MrPokeG, Lavish Thakur",
   "description": "Java-style tick controls for local Minecraft Bedrock worlds.",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "entry": "libTickCommand.so",
   "icon": "icon.png",
   "minecraft_versions": [
     "1.26.60*",
     "26.60*",
     "1.26.62*",
-    "26.62*"
+    "26.62*",
+    "1.26.66*",
+    "26.66*"
   ],
   "overwrite_files": [
     "icon.png",

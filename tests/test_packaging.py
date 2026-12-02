@@ -67,9 +67,10 @@ class ManifestTests(unittest.TestCase):
 
     def test_manifest_metadata(self) -> None:
         self.assertEqual(self.manifest["id"], "TickCommand")
-        self.assertEqual(self.manifest["version"], "1.0.2")
+        self.assertEqual(self.manifest["version"], "1.0.3")
         self.assertIn("1.26.60*", self.manifest["minecraft_versions"])
         self.assertIn("1.26.62*", self.manifest["minecraft_versions"])
+        self.assertIn("1.26.66*", self.manifest["minecraft_versions"])
         self.assertIn("MrPokeG", self.manifest["author"])
         self.assertIn("Lavish Thakur", self.manifest["author"])
 

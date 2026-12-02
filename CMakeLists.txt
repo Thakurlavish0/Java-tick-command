@@ -26,7 +26,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(MOD_ID "TickCommand" CACHE STRING "LeviLauncher mod package directory name (runtime mod id)")
 set(MOD_NAME "Tick Command" CACHE STRING "LeviLauncher mod display name")
 set(MOD_AUTHOR "MrPokeG, Lavish Thakur" CACHE STRING "LeviLauncher mod author")
-set(MOD_VERSION "1.0.2" CACHE STRING "LeviLauncher mod version")
+set(MOD_VERSION "1.0.3" CACHE STRING "LeviLauncher mod version")
 set(MOD_LIBRARY_NAME "TickCommand" CACHE STRING "Native library name; produces lib<name>.so")
 set(MOD_ICON "icon.png" CACHE STRING "Package-relative icon path, empty to omit")
 set(MOD_ICON_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/resources/pack_icon.png" CACHE FILEPATH
@@ -160,6 +160,7 @@ set(TICKCOMMAND_SOURCES
     src/native/Commands.cpp
     src/native/Entity.cpp
     src/native/Image.cpp
+    src/native/Sound.cpp
     src/runtime/Host.cpp
     src/runtime/Log.cpp
     src/runtime/Runtime.cpp
