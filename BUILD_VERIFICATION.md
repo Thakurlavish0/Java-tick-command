@@ -1,4 +1,4 @@
-# Build verification report — TickCommand 1.0.2 (arm64-v8a)
+# Build verification report — TickCommand 1.0.3 (arm64-v8a)
 
 Everything below was executed for this revision; nothing in this report is projected or
 estimated. Where a check could not be performed in the current environment it is stated
@@ -6,15 +6,15 @@ explicitly in [Limitations](#6-limitations).
 
 | Item | Value |
 | --- | --- |
-| Commit built | `6e2a84f` (26.62 signatures from `TickCommand_26.62.zip`); earlier: `v1.0.1` = 26.60 fixes, `v1.0.0` = pre-fix |
-| Workflow | [`.github/workflows/build.yml`](.github/workflows/build.yml) — runs `42369052766`, `42369241491` (`success`) |
+| Commit built | `dffc0e1` (`TickCommand_26.66_sound.zip`: 26.66 signatures + FMOD sound scaling); earlier: `v1.0.2` = 26.62 signatures, `v1.0.1` = 26.60 fixes, `v1.0.0` = pre-fix |
+| Workflow | [`.github/workflows/build.yml`](.github/workflows/build.yml) — runs `46855485795` (PR), `46855479110` (push), `46856236154` (tag `v1.0.3`) — all `success` |
 | Toolchain | Android NDK `28.2.13676358` (r28c), Clang 19.0.1, CMake ≥ 3.24, Ninja, Python 3.12 |
 | Target | `arm64-v8a`, `android-28`, `c++_shared` |
-| Library | `build-arm64-v8a/libTickCommand.so` — 131,720 bytes |
-| Library SHA-256 | `16cdb79a2ca94d298d256da338bfc7db862bc4219f907430366d3f49c498c2e4` |
-| Package | `build-arm64-v8a/TickCommand-1.0.2-arm64-v8a.levipack` — 79,932 bytes (artifact) / 79,872 bytes (release asset) |
-| Package SHA-256 | `1890f6c641dcdfcc70eb3f287dd1d810fd17c24fdbd5163921f8fe076ecd160d` |
-| Release asset | <https://github.com/Thakurlavish0/Java-tick-command/releases/tag/v1.0.2> (previous: `v1.0.1` 26.60, `v1.0.0` pre-fix) |
+| Library | `build-arm64-v8a/libTickCommand.so` — 137,080 bytes |
+| Library SHA-256 | `7ca1932ca42bbe9d8f83b6349e30f50d997aa5cfd329936c62b4763986098a13` |
+| Package | `build-arm64-v8a/TickCommand-1.0.3-arm64-v8a.levipack` — 81,992 bytes (release asset, verified uploaded) |
+| Package SHA-256 | `d233f5b9c4b638acf69f3ba1af377cc1b3994e270fc945feb5010f0656408349` |
+| Release asset | <https://github.com/Thakurlavish0/Java-tick-command/releases/tag/v1.0.3> (previous: `v1.0.2` 26.62, `v1.0.1` 26.60, `v1.0.0` pre-fix) |
 | CI artifacts | `TickCommand-levipack`, `TickCommand-arm64-v8a-so`, `build-log` |
 
 ---
@@ -100,23 +100,30 @@ GCC, so the `dlsym` strings and the SDK agree.
 | --- | --- | --- |
 | `TickCommand26.60 fixed.zip` (v1.0.1) | `include/tickcommand/Layout.hpp`, `src/native/Image.cpp` | `ClientGui` `0x660` → `0x658`, `GuiGetterSlot` `218` → `216`; the client ABI guard now also requires the `GuiValidity` load (`client + 0x30`) |
 | `TickCommand_26.62.zip` (v1.0.2) | `include/tickcommand/Patterns.hpp` | 17 of the 24 hook signatures re-signed for 26.62 (`MinecraftUpdate`, `SendCommand`, `CreatePacket`, `ClientMessage`, `PlayerManagerTick`, `PlayerMovementRate`, `MovementFlagPool` — now `callOffset 24` —, `PlayerBob`, `SendPlayerInput`, `InputFrame`, …) |
+| `TickCommand_26.66_sound.zip` (v1.0.3) | `src/native/Sound.hpp` (**new**), `src/native/Sound.cpp` (**new**), `src/runtime/Runtime.cpp` | Optional FMOD pitch scaling: hooks `FMOD::ChannelControl::setPitch` and `FMOD::System::playSound` from the already-loaded `libfmod.so` by mangled name (no build-specific signature), maps live channels and re-pitches them whenever the tick rate changes; `Runtime.cpp` installs it after the signature hooks, forgets it on a failed install, and pushes `setScale()` from the timer path and resets to `1.0f` on disable/teardown. `include/tickcommand/Patterns.hpp` and `Layout.hpp` are **unchanged** from 26.62 in this drop (byte-identical), so the 26.66 build reuses the 26.62 signature set |
 
-Both uploads were applied verbatim, file by file, and every other file in them is
+All three uploads were applied verbatim, file by file, and every other file in them is
 byte-identical to this repository (no functionality was rewritten). All 24 patterns were
 re-validated for structure: correct array arity, hex/`??` tokens only, at least 20 fixed
 bytes each, and call offsets inside the pattern. The library grew 131,544 → 131,576 →
-131,720 bytes across the three builds.
+131,720 → 137,080 bytes across the four builds.
+
+The only file in the 26.66 upload that was *not* taken is its `manifest.json` (stale
+`author: MrPokeG`, `version 1.0.0`, `entry TickCommand.so`, no `id`) and its `xmake.lua`
+(removed in this repository; CMake is authoritative). The 26.66 upload also ships
+`scripts/package_levipack.py`, which this repository supersedes; the only thing taken from
+it is the new `minecraft_versions` entries `1.26.66*` / `26.66*`.
 
 ## 2. Package
 
 ```
-$ unzip -l build-arm64-v8a/TickCommand-1.0.2-arm64-v8a.levipack
-      472  manifest.json
-   131544  libTickCommand.so
+$ unzip -l build-arm64-v8a/TickCommand-1.0.3-arm64-v8a.levipack
+      590  manifest.json
+   137080  libTickCommand.so
     15401  icon.png
-     1576  LICENSE
-     1240  package-license.json
-   150233  5 files
+     1591  LICENSE
+     1270  package-license.json
+   155932  5 files
 
 $ unzip -t ... → No errors detected in compressed data
 ```
@@ -138,11 +145,11 @@ Manifest inside the package:
   "name": "Tick Command",
   "author": "MrPokeG, Lavish Thakur",
   "description": "Java-style tick controls for local Minecraft Bedrock worlds.",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "entry": "libTickCommand.so",
   "icon": "icon.png",
-  "minecraft_versions": ["1.26.60*", "26.60*"],
-  "overwrite_files": ["icon.png"],
+  "minecraft_versions": ["1.26.60*", "26.60*", "1.26.62*", "26.62*", "1.26.66*", "26.66*"],
+  "overwrite_files": ["icon.png", "LICENSE", "package-license.json"],
   "overwrite_folders": [],
   "license": "See package-license.json for the license records of this package."
 }
@@ -152,7 +159,11 @@ Manifest inside the package:
 * `entry` = `libTickCommand.so` — identical to the file name in the archive and to the
   real `SONAME`; it is a bare file name (no path separators, no `..`).
 * `icon` = `icon.png` — the file exists in the archive, is valid PNG, 256×256 RGBA.
-* `minecraft_versions` kept from the original manifest.
+* `minecraft_versions` lists every build line covered by a validated signature set:
+  `1.26.60*`/`26.60*` (v1.0.1 layout fixes), `1.26.62*`/`26.62*` (v1.0.2 signatures) and
+  `1.26.66*`/`26.66*` (v1.0.3 sound build). LeviLauncher stores these strings literally
+  and does not glob-match them, so they are documentation for the launcher UI, not an
+  install gate.
 * `LICENSE` (GPL-3.0-or-later + third-party notices) and `package-license.json`
   (per-artifact license/provenance records) are included.
 
@@ -199,7 +210,12 @@ CI described above.
 
 * **No on-device test was performed.** The mod was never loaded into Minecraft on an
   Android device in this environment, so hook installation, signature scanning against
-  `libminecraftpe.so` and the `/tick` command behaviour are **unverified**. The build
+  `libminecraftpe.so` and the `/tick` command behaviour are **unverified**.
+* **Sound scaling is unverified at runtime.** The new `Sound` component compiles and is
+  packaged, but whether `libfmod.so` is already loaded when the mod enables, whether
+  Minecraft's FMOD build exports those two mangled symbols, and whether the pitch scaling
+  is audible are all untested. Every failure path only logs a warning and leaves the mod
+  working without sound scaling. The build
   proves the library is structurally loadable and ABI-compatible with the documented
   Preloader SDK; it does not prove the signatures/offsets match a specific game build.
 * **Only arm64-v8a is supported.** No armeabi-v7a (or x86_64 emulator) artifact exists;
@@ -214,11 +230,13 @@ CI described above.
 
 ## 6. Limitations
 
-1. **Minecraft version sensitivity** — `manifest.json` declares `1.26.60*` / `26.60*`
-   (unchanged from the original project). Signature patterns and the structure offsets in
-   `include/tickcommand/Layout.hpp` are specific to that build line; other versions will
-   most likely fail the ABI guard in `Image::resolve` (`native ABI guards accepted` is
-   logged only on success) and the mod stays inert.
+1. **Minecraft version sensitivity** — signature patterns and the structure offsets in
+   `include/tickcommand/Layout.hpp` are specific to the declared build lines
+   (`26.60`/`26.62`/`26.66`); other versions will most likely fail the ABI guard in
+   `Image::resolve` (`native ABI guards accepted` is logged only on success) and the mod
+   stays inert. The 26.66 drop shipped **no new patterns** — it is byte-identical to 26.62
+   for `Patterns.hpp` and `Layout.hpp` — so no 26.66-only signature was invented or
+   guessed here.
 2. **`libc++_shared.so` must be present** — it is shipped by LeviLauncher; it is
    deliberately not vendored into the `.levipack` (a second copy would be rejected by the
    importer and could clash with the launcher's own libc++).
@@ -229,4 +247,4 @@ CI described above.
    authoring sandbox (GitHub artifact/release blobs are outside its allowed hosts), so the
    hashes above come from the CI job log and from the byte-identical local build, not from
    a re-download of the release asset. The asset itself was uploaded by the workflow
-   (`gh release view v1.0.2` lists it).
+   (`gh release view v1.0.3` lists it).
