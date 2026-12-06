@@ -22,6 +22,8 @@ public:
     void worldTick(void*);
     void playerTick(void*);
     void localPlayerTick(void*);
+    void particleUpdate(void*, float, bool);
+    void setPace(float soundScale, float particleScale);
     void movementCatchup(void*, void*);
     void movementRateTick(void*, void*);
     void advanceTimer(void*, float);
@@ -109,6 +111,7 @@ private:
     std::mutex queueMutex;
     std::mutex messageMutex;
     std::atomic<bool> active{};
+    std::atomic<float> particleScale{1.0f};
     std::atomic<bool> commandCollision{};
     std::atomic<std::uint64_t> epoch{1};
     std::atomic<std::uint64_t> authInputPackets{}, movePackets{}, corrections{};
@@ -135,6 +138,7 @@ private:
     VoidFn localTickOriginal{};
     MovementTickFn catchupOriginal{};
     MovementTickFn rateOriginal{};
+    ParticleUpdateFn particleOriginal{};
     FrameFn timerOriginal{};
     FrameFn inputFrameOriginal{};
     RenderSetupFn renderSetupOriginal{};

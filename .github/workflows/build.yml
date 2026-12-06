@@ -1,0 +1,152 @@
+name: Build
+
+on:
+  push:
+    branches: ["arena/**", main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+env:
+  NDK_VERSION: "28.2.13676358"
+  NDK_PLATFORM: "android-28"
+
+jobs:
+  build:
+    name: Build arm64-v8a .levipack
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install NDK and build tools
+        run: |
+          set -x
+          echo "ANDROID_HOME=${ANDROID_HOME:-<unset>}"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-<unset>}"
+          java -version 2>&1 | head -3
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/android-sdk}}"
+          echo "SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build cmake
+          SDKMANAGER="$(command -v sdkmanager || ls "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)"
+          echo "SDKMANAGER=$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" --install "ndk;${NDK_VERSION}" "platforms;android-34"
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Toolchain versions
+        run: |
+          cmake --version
+          ninja --version
+          python3 --version
+          cat "$ANDROID_NDK_HOME/source.properties"
+          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --version
+
+      - name: Run packaging tests
+        run: python3 scripts/run_tests.py 2>&1 | tee -a build.log
+
+      - name: Build, package and verify
+        run: |
+          chmod +x scripts/build_android.sh
+          python3 scripts/build_android.py --clean 2>&1 | tee -a build.log
+
+      - name: Inspect ELF and package contents
+        run: |
+          set -euo pipefail
+          so=$(find build-arm64-v8a -name 'libTickCommand.so' -print -quit)
+          package=$(find build-arm64-v8a -maxdepth 1 -name '*.levipack' -print -quit)
+          {
+            echo "==================== verification ===================="
+            echo "library: $so"
+            sha256sum "$so"
+            readelf -h "$so"
+            readelf -dW "$so"
+            readelf --dyn-syms -W "$so" | awk '$4=="FUNC" && $7!="UND"'
+            readelf -lW "$so" | grep LOAD
+            file "$so" || true
+            echo "package: $package"
+            sha256sum "$package"
+            unzip -l "$package"
+            unzip -p "$package" manifest.json
+            unzip -t "$package"
+            echo "================== end verification =================="
+          } 2>&1 | tee -a build.log
+
+      - name: Packaging tests against the compiled library
+        run: |
+          TICKCOMMAND_TEST_LIBRARY="$(find build-arm64-v8a -name 'libTickCommand.so' -print -quit)" \
+            python3 scripts/run_tests.py 2>&1 | tee -a build.log
+
+      - name: Upload .levipack
+        uses: actions/upload-artifact@v4
+        with:
+          name: TickCommand-levipack
+          path: build-arm64-v8a/*.levipack
+          if-no-files-found: error
+
+      - name: Upload raw ARM64 library
+        uses: actions/upload-artifact@v4
+        with:
+          name: TickCommand-arm64-v8a-so
+          path: build-arm64-v8a/libTickCommand.so
+          if-no-files-found: error
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
+
+      - name: Report build summary on pull request
+        if: success() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tail -c 60000 build.log > summary.txt
+          {
+            echo "\`Build\` job **succeeded** on commit \`$GITHUB_SHA\`."
+            echo
+            echo '```'
+            cat summary.txt
+            echo '```'
+          } > summary-comment.md
+          gh pr comment "${{ github.event.pull_request.number }}" --body-file summary-comment.md
+
+      - name: Report failure on pull request
+        if: failure() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -s build.log ]; then
+            echo "no build.log captured" > build.log
+          fi
+          tail -c 60000 build.log > failure-tail.txt
+          {
+            echo "\`Build\` job **failed** on commit \`$GITHUB_SHA\`."
+            echo
+            echo '```'
+            cat failure-tail.txt
+            echo '```'
+          } > failure-comment.md
+          gh pr comment "${{ github.event.pull_request.number }}" --body-file failure-comment.md
+
+      - name: Publish release assets
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build-arm64-v8a/*.levipack
+          fail_on_unmatched_files: true

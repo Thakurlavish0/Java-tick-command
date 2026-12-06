@@ -1,0 +1,18 @@
+# build outputs
+build/
+build-*/
+dist/
+out/
+*.levipack
+*.so
+*.log
+
+# tooling
+.vs/
+.vscode/.cmake/
+.idea/
+__pycache__/
+*.pyc
+
+# files pulled in from connected apps / ad-hoc downloads
+google_drive/
