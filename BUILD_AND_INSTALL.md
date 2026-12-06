@@ -182,8 +182,9 @@ Unchanged: the mod implementation (`src/main.cpp`, `src/native/*`, `src/runtime/
 and command logic were not rewritten, and the runtime still resolves the Preloader hook
 API with `dlopen`/`dlsym`. Upstream source drops are applied file-by-file, verbatim:
 `Layout.hpp`/`Image.cpp` from `TickCommand26.60 fixed.zip`, `Patterns.hpp` from
-`TickCommand_26.62.zip`, and `Sound.hpp`/`Sound.cpp`/`Runtime.cpp` from
-`TickCommand_26.66_sound.zip`.
+`TickCommand_26.62.zip`, `Sound.hpp`/`Sound.cpp`/`Runtime.cpp` from
+`TickCommand_26.66_sound.zip`, and `Native.hpp`/`Patterns.hpp`/`Image.cpp`/
+`Runtime.hpp`/`Runtime.cpp` from `TickCommand_26.66_particles.zip`.
 
 Changed: the build system (xmake → CMake, matching the official template), the manifest
 contract (`entry`/`icon` now match the actual files, author includes Lavish Thakur),
@@ -192,12 +193,23 @@ compile-time-only assertions that the hand-written ABI matches Preloader SDK `0.
 
 ### Sound scaling (26.66)
 
-The 26.66 drop adds an optional FMOD pitch-scaling component. It hooks
+The 26.66 sound drop adds an optional FMOD pitch-scaling component. It hooks
 `FMOD::ChannelControl::setPitch` and `FMOD::System::playSound` **by mangled symbol name**
 inside the already-loaded `libfmod.so` — no build-specific signature — and rescales live
 channels whenever the tick rate changes, so slowed ticks also slow the sound. It is
 entirely best-effort: if `libfmod.so` is not loaded or the symbols are missing, the mod
 logs a warning and keeps working without sound scaling.
+
+### Particle-time scaling (26.66)
+
+The particles drop adds a 25th, **optional** signature entry, `Entry::ParticleUpdate`
+(`void(void*, float delta, bool)`), and scales the per-frame particle delta by the same
+pace as the sound pitch — so particles freeze (`scale 0`) while ticks are frozen and slow
+down with a reduced tick rate. The entry is optional by design: if the signature does not
+match exactly once, or the extra guard (delta captured via `fmov s0, w0` plus the `+0xb8`
+load) does not hold, the entry is dropped with a warning and only particle scaling is
+lost. `setPace(sound, particles)` keeps both in sync from the timer path and resets both to
+`1.0` on disable/teardown.
 
 See `BUILD_VERIFICATION.md` for the recorded verification results and the remaining
 limitations.
