@@ -174,16 +174,22 @@ bool Image::resolve(Targets& output) {
     Targets candidate;
     for (const auto& source : Patterns) {
         const auto name = EntryNames[static_cast<std::size_t>(source.entry)];
+        const bool optional = source.entry >= Entry::ParticleUpdate;
         const auto pattern = bytePattern(source.bytes);
         if (pattern.empty()) return false;
         std::uintptr_t match{};
         const auto matches = scan(pattern, match);
         if (matches != 1) {
-            log(ANDROID_LOG_ERROR, "signature rejected entry=%.*s matches=%zu expected=1", static_cast<int>(name.size()), name.data(), matches);
+            log(optional ? ANDROID_LOG_WARN : ANDROID_LOG_ERROR, "signature rejected entry=%.*s matches=%zu expected=1", static_cast<int>(name.size()), name.data(), matches);
+            if (optional) continue;
             return false;
         }
         auto entry = functionEntry(match, pattern.size());
-        if (!entry) { log(ANDROID_LOG_ERROR, "signature unwind rejected entry=%zu anchor=%p", static_cast<std::size_t>(source.entry), reinterpret_cast<void*>(match)); return false; }
+        if (!entry) {
+            log(ANDROID_LOG_ERROR, "signature unwind rejected entry=%zu anchor=%p", static_cast<std::size_t>(source.entry), reinterpret_cast<void*>(match));
+            if (optional) continue;
+            return false;
+        }
         if (source.callOffset >= 0) {
             const auto offset = static_cast<std::size_t>(source.callOffset);
             if (offset > pattern.size() || pattern.size() - offset < 4) return false;
@@ -201,7 +207,8 @@ bool Image::resolve(Targets& output) {
         log(ANDROID_LOG_INFO, "signature resolved entry=%.*s address=%p anchor=%p bytes=%zu",
             static_cast<int>(name.size()), name.data(), reinterpret_cast<void*>(entry), reinterpret_cast<void*>(match), pattern.size());
     }
-    for (const auto entry : candidate.entries) if (!entry) return false;
+    for (std::size_t index = 0; index < candidate.entries.size(); ++index)
+        if (!candidate.entries[index] && static_cast<Entry>(index) < Entry::ParticleUpdate) return false;
     const auto server = vtable("14ServerInstance");
     const auto serverLevel = vtable("11ServerLevel");
     const auto client = vtable("14ClientInstance");
@@ -342,6 +349,17 @@ bool Image::resolve(Targets& output) {
         if (usesLoad(callee, layout::LevelPlayerManager, 8, 4096)) managerLayout = true;
     }
     if (!managerLayout) return false;
+    if (auto& particle = candidate.entries[static_cast<std::size_t>(Entry::ParticleUpdate)]; particle) {
+        bool capturesTime{};
+        for (std::size_t offset = 0; offset < 80; offset += 4) {
+            if (!contains(particle + offset, 4, PF_R | PF_X) || functionEntry(particle + offset, 4) != particle) break;
+            if (read<std::uint32_t>(reinterpret_cast<const void*>(particle + offset)) == 0x1e204008u) { capturesTime = true; break; }
+        }
+        if (!capturesTime || !usesLoad(particle, 0xb8, 8, 4096)) {
+            log(ANDROID_LOG_WARN, "particle time scaling disabled: ParticleUpdate guard rejected");
+            particle = 0;
+        }
+    }
     candidate.serverVtable = reinterpret_cast<const void*>(server);
     candidate.serverLevelVtable = reinterpret_cast<const void*>(serverLevel);
     candidate.clientVtable = reinterpret_cast<const void*>(client);

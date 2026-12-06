@@ -26,6 +26,7 @@ void minecraftDestroy(void* object) { Runtime::get().destroy(object); }
 void tickWorld(void* object) { Runtime::get().worldTick(object); }
 void tickPlayer(void* object) { Runtime::get().playerTick(object); }
 void tickLocalPlayer(void* object) { Runtime::get().localPlayerTick(object); }
+void updateParticles(void* engine, float delta, bool flag) { Runtime::get().particleUpdate(engine, delta, flag); }
 void tickMovement(void* systems, void* registry) { Runtime::get().movementCatchup(systems, registry); }
 void tickMovementRate(void* system, void* registry) { Runtime::get().movementRateTick(system, registry); }
 void timerAdvanceHook(void* timer, float delta) { Runtime::get().advanceTimer(timer, delta); }
@@ -136,6 +137,11 @@ bool Runtime::installHooks() {
         return false;
     }
     Sound::get().install(host);
+    if (const auto particles = targets.entries[static_cast<std::size_t>(Entry::ParticleUpdate)]; particles) {
+        if (add(Entry::ParticleUpdate, reinterpret_cast<void*>(&updateParticles), reinterpret_cast<void**>(&particleOriginal)))
+            log(ANDROID_LOG_INFO, "particle time scaling hook installed address=%p", reinterpret_cast<void*>(particles));
+        else log(ANDROID_LOG_WARN, "particle time scaling unavailable: hook install failed");
+    }
     installed = true;
     log(ANDROID_LOG_INFO, "TC-SPAWN-6 hooks installed; native render model arguments stay caller-owned; logs use tag TickCommand");
     return true;
@@ -156,7 +162,7 @@ bool Runtime::disable() {
     std::scoped_lock lock(lifecycleMutex);
     active.store(false, std::memory_order_release);
     renderLevel.store(nullptr, std::memory_order_release);
-    Sound::get().setScale(1.0f);
+    setPace(1.0f, 1.0f);
     epoch.fetch_add(1, std::memory_order_acq_rel);
     log(ANDROID_LOG_INFO, "disabled; native hooks passive, timers restore on owning update");
     {
@@ -686,6 +692,19 @@ void Runtime::playerTick(void* player) {
     playerTickOriginal(player);
 }
 
+void Runtime::setPace(float soundScale, float particles) {
+    Sound::get().setScale(soundScale);
+    if (!std::isfinite(particles)) particles = 1.0f;
+    particleScale.store(std::clamp(particles, 0.0f, 4.0f), std::memory_order_release);
+}
+
+void Runtime::particleUpdate(void* engine, float delta, bool flag) {
+    const auto original = particleOriginal;
+    if (!original) return;
+    const auto scale = particleScale.load(std::memory_order_acquire);
+    original(engine, scale != 1.0f && std::isfinite(delta) ? delta * scale : delta, flag);
+}
+
 void Runtime::localPlayerTick(void* player) {
     if (updatingClient && player == client.player) ++client.diagnostics.normal;
     localTickOriginal(player);
@@ -713,18 +732,21 @@ void Runtime::advanceTimer(void* timer, float delta) {
     const auto elapsed = std::clamp(static_cast<double>(ticks) + alpha - previous, 0.0, 20.0);
     client.nativeAlpha = alpha;
     if (!std::isfinite(alpha) || !std::isfinite(nativeRate) || nativeRate <= 0 ||
-        !active.load(std::memory_order_acquire)) { client.slowClock = false; Sound::get().setScale(1.0f); return; }
+        !active.load(std::memory_order_acquire)) { client.slowClock = false; setPace(1.0f, 1.0f); return; }
     const auto state = snapshot();
     if (!state.available || state.generation != client.generation || !client.movementReady || stepping >= 0) {
         client.slowClock = false;
         client.phase = alpha;
         client.inputHandler = nullptr;
-        Sound::get().setScale(1.0f);
+        setPace(1.0f, 1.0f);
         return;
     }
     client.inputClock += elapsed * 20.0 / nativeRate;
     const auto rate = state.frozen || state.sprinting ? 20.0f : std::min(20.0f, state.rate);
-    Sound::get().setScale((state.frozen || state.sprinting ? nativeRate : state.rate) / nativeRate);
+    {
+        const auto pace = (state.frozen || state.sprinting ? nativeRate : state.rate) / nativeRate;
+        setPace(pace, state.frozen ? 0.0f : pace);
+    }
     ++client.diagnostics.timerFrames;
     if (rate >= nativeRate) {
         client.slowClock = false;
@@ -992,7 +1014,7 @@ void Runtime::destroy(void* minecraft) {
     }
     if (minecraft == client.minecraft) {
         renderLevel.store(nullptr, std::memory_order_release);
-        Sound::get().setScale(1.0f);
+        setPace(1.0f, 1.0f);
         log(ANDROID_LOG_INFO, "client Minecraft destroyed mc=%p level=%p", minecraft, client.level);
         client = {};
     }
