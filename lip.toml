@@ -1,0 +1,17 @@
+format = 4
+id = "github.com/Thakurlavish0/Java-tick-command"
+version = "1.0.5"
+
+[info]
+name = "TickCommand"
+description = "Java-style tick controls for local Minecraft Bedrock worlds on Android."
+tags = ["utility", "gameplay", "commands"]
+logo = "https://raw.githubusercontent.com/Thakurlavish0/Java-tick-command/refs/heads/main/resources/pack_icon.png"
+
+[[variants.""]]
+side = "client"
+platform = "android-arm64"
+
+[[variants."".assets]]
+type = "mcmod"
+urls = ["https://{{id}}/releases/download/v{{version}}/TickCommand.mcmod"]

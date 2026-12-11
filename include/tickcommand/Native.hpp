@@ -36,6 +36,8 @@ enum class Entry : std::size_t {
     RenderSetup,
     EnsureClientAnimation,
     RenderControllers,
+    ParticleUpdate,
+    HandHeightTick,
     Count
 };
 
@@ -43,7 +45,8 @@ inline constexpr std::array<std::string_view, static_cast<std::size_t>(Entry::Co
     "MinecraftUpdate", "MinecraftDestroy", "WorldTick", "ServerPlayerTick", "SendCommand", "CreatePacket",
     "ClientMessage", "ForEachPlayer", "PlayerManagerTick", "PlayerMovementRate", "TimerReset", "LocalPlayerTick",
     "MovementFlagPool", "GetVehicle", "PlayerBob", "PlayerBobPassenger", "SendPlayerInput", "ActorTickedPool",
-    "ItemUseDuration", "TimerAdvance", "InputFrame", "RenderSetup", "EnsureClientAnimation", "RenderControllers"
+    "ItemUseDuration", "TimerAdvance", "InputFrame", "RenderSetup", "EnsureClientAnimation", "RenderControllers",
+    "ParticleUpdate", "HandHeightTick"
 };
 
 struct Targets {
@@ -64,6 +67,8 @@ struct Targets {
 
 using MinecraftUpdateFn = bool (*)(void*);
 using VoidFn = void (*)(void*);
+using ParticleUpdateFn = void (*)(void*, float, bool);
+using HandHeightTickFn = void (*)(void*, void*);
 using FrameFn = void (*)(void*, float);
 using SendCommandFn = void (*)(void*, void*);
 using CreatePacketFn = std::shared_ptr<void> (*)(int);

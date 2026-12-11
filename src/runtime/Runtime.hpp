@@ -22,6 +22,9 @@ public:
     void worldTick(void*);
     void playerTick(void*);
     void localPlayerTick(void*);
+    void particleUpdate(void*, float, bool);
+    void handHeightTick(void*, void*);
+    void setPace(float soundScale, float particleScale);
     void movementCatchup(void*, void*);
     void movementRateTick(void*, void*);
     void advanceTimer(void*, float);
@@ -74,6 +77,7 @@ private:
         void* inputHandler{};
         bool slowClock{};
         bool movementReady{};
+        Clock::time_point lastHandTick{};
         Diagnostics diagnostics;
     };
     struct Request { Command command; std::uint64_t generation; };
@@ -109,6 +113,8 @@ private:
     std::mutex queueMutex;
     std::mutex messageMutex;
     std::atomic<bool> active{};
+    std::atomic<float> particleScale{1.0f};
+    std::atomic<float> handScale{1.0f};
     std::atomic<bool> commandCollision{};
     std::atomic<std::uint64_t> epoch{1};
     std::atomic<std::uint64_t> authInputPackets{}, movePackets{}, corrections{};
@@ -135,6 +141,8 @@ private:
     VoidFn localTickOriginal{};
     MovementTickFn catchupOriginal{};
     MovementTickFn rateOriginal{};
+    ParticleUpdateFn particleOriginal{};
+    HandHeightTickFn handHeightOriginal{};
     FrameFn timerOriginal{};
     FrameFn inputFrameOriginal{};
     RenderSetupFn renderSetupOriginal{};

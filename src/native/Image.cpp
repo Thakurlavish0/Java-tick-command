@@ -3,11 +3,29 @@
 #include <tickcommand/Patterns.hpp>
 #include <tickcommand/Layout.hpp>
 #include <algorithm>
+#include <array>
 #include <elf.h>
 #include <link.h>
 
 namespace tickcommand {
 namespace {
+constexpr std::string_view ServerInstanceSlot0Pattern =
+    "FF 03 03 D1 FD 7B 06 A9 FC 6F 07 A9 FA 67 08 A9 "
+    "F8 5F 09 A9 F6 57 0A A9 F4 4F 0B A9 FD 83 01 91 "
+    "5A D0 3B D5 ?? ?? ?? B0 29 E1 1C 91 48 17 40 F9";
+constexpr std::string_view ServerSubTickPattern =
+    "FF 83 03 D1 FD 7B 0A A9 F8 5F 0B A9 F6 57 0C A9 "
+    "F4 4F 0D A9 FD 83 02 91 56 D0 3B D5 F3 03 00 AA "
+    "C8 16 40 F9 A8 83 1F F8 ?? ?? ?? F0 08 C1 0F 91";
+constexpr std::string_view MovementCatchupPattern =
+    "FF 83 03 D1 FD 7B 0C A9 F4 4F 0D A9 FD 03 03 91 "
+    "54 D0 3B D5 ?? ?? ?? F0 88 16 40 F9 A8 83 1F F8 "
+    "?? ?? ?? F0 08 A1 20 91";
+constexpr std::string_view EntitySystemsCollectionCreatePattern =
+    "?? ?? ?? A9 ?? ?? ?? F9 ?? ?? ?? A9 ?? ?? ?? A9 "
+    "?? ?? ?? 91 ?? ?? ?? 52 F6 03 08 AA ?? ?? ?? 94 "
+    "?? ?? ?? 6F ?? ?? ?? ?? ?? ?? ?? 91 F3 03 00 AA";
+
 std::vector<std::int16_t> bytePattern(std::string_view text) {
     std::vector<std::int16_t> result;
     const auto hex = [](char value) -> int {
@@ -128,42 +146,84 @@ std::size_t Image::scan(std::span<const std::int16_t> pattern, std::uintptr_t& r
     return count;
 }
 
-std::uintptr_t Image::vtable(std::string_view name) const {
-    std::vector<std::uintptr_t> names, types;
+bool Image::isPrimaryVtable(std::uintptr_t table) const {
+    if (table < 16 || (table & 7)) return false;
+    bool inData = false;
     for (const auto& segment : segments) {
-        if (segment.end - segment.begin < name.size() + 1) continue;
-        auto cursor = segment.begin;
-        const auto last = segment.end - name.size() - 1;
-        while (cursor <= last) {
-            const auto* found = static_cast<const char*>(std::memchr(reinterpret_cast<const void*>(cursor), name.front(), last - cursor + 1));
-            if (!found) break;
-            const auto address = reinterpret_cast<std::uintptr_t>(found);
-            if (!std::memcmp(found, name.data(), name.size()) && found[name.size()] == 0) names.push_back(address);
-            cursor = address + 1;
+        if (segment.flags & PF_X) continue;
+        if (table - 16 >= segment.begin && table <= segment.end && segment.end - table >= 16) {
+            inData = true;
+            break;
         }
     }
-    if (names.empty()) return 0;
-    for (const auto& segment : segments) {
-        if (segment.flags & PF_X || segment.end - segment.begin < 16) continue;
-        for (auto address = (segment.begin + 7) & ~std::uintptr_t(7); address <= segment.end - 8; address += 8) {
-            const auto value = read<std::uintptr_t>(reinterpret_cast<const void*>(address));
-            if (std::find(names.begin(), names.end(), value) != names.end() && contains(address - 8, 16, PF_R)) types.push_back(address - 8);
-        }
-    }
-    if (types.empty()) return 0;
+    if (!inData) return false;
+    const auto offsetToTop = read<std::uintptr_t>(reinterpret_cast<const void*>(table - 16));
+    const auto rtti = read<std::uintptr_t>(reinterpret_cast<const void*>(table - 8));
+    if (offsetToTop != 0) return false;
+    if (rtti != 0 && !contains(rtti, 16, PF_R)) return false;
+    const auto slot0 = read<std::uintptr_t>(reinterpret_cast<const void*>(table + 0));
+    const auto slot1 = read<std::uintptr_t>(reinterpret_cast<const void*>(table + 8));
+    return contains(slot0, 4, PF_R | PF_X) && contains(slot1, 4, PF_R | PF_X);
+}
+
+std::uintptr_t Image::vtableBySlot(std::size_t slot, std::uintptr_t target) const {
+    if (!target) return 0;
+    const auto byteOffset = slot * 8;
     std::uintptr_t result = 0;
     for (const auto& segment : segments) {
-        if (segment.flags & PF_X || segment.end - segment.begin < 16) continue;
+        if ((segment.flags & PF_X) || segment.end - segment.begin < byteOffset + 24) continue;
         for (auto address = (segment.begin + 7) & ~std::uintptr_t(7); address <= segment.end - 8; address += 8) {
-            const auto value = read<std::uintptr_t>(reinterpret_cast<const void*>(address));
-            if (std::find(types.begin(), types.end(), value) == types.end() || !contains(address - 8, 16, PF_R) || read<std::uintptr_t>(reinterpret_cast<const void*>(address - 8))) continue;
-            const auto table = address + 8;
-            if (!contains(table, 16, PF_R)) continue;
-            const auto fill = read<std::uintptr_t>(reinterpret_cast<const void*>(table + 0));
-            const auto clip = read<std::uintptr_t>(reinterpret_cast<const void*>(table + 8));
-            if (!contains(fill, 4, PF_R | PF_X) || !contains(clip, 4, PF_R | PF_X)) continue;
+            if (read<std::uintptr_t>(reinterpret_cast<const void*>(address)) != target) continue;
+            if (address < segment.begin + byteOffset + 16) continue;
+            const auto table = address - byteOffset;
+            if (!isPrimaryVtable(table)) continue;
             if (result && result != table) return 0;
             result = table;
+        }
+    }
+    return result;
+}
+
+bool Image::hasVtableSlot(std::size_t slot, std::uintptr_t target) const {
+    if (!target) return false;
+    const auto byteOffset = slot * 8;
+    for (const auto& segment : segments) {
+        if ((segment.flags & PF_X) || segment.end - segment.begin < byteOffset + 24) continue;
+        for (auto address = (segment.begin + 7) & ~std::uintptr_t(7); address <= segment.end - 8; address += 8) {
+            if (read<std::uintptr_t>(reinterpret_cast<const void*>(address)) != target) continue;
+            if (address < segment.begin + byteOffset + 16) continue;
+            if (isPrimaryVtable(address - byteOffset)) return true;
+        }
+    }
+    return false;
+}
+
+std::uintptr_t Image::vtableFromFunction(std::uintptr_t function, std::size_t limit) const {
+    if (!function) return 0;
+    std::array<std::uintptr_t, 32> pages{};
+    std::array<bool, 32> hasPage{};
+    std::uintptr_t result = 0;
+    for (std::size_t offset = 0; offset + 4 <= limit; offset += 4) {
+        const auto address = function + offset;
+        if (!contains(address, 4, PF_R | PF_X) || functionEntry(address, 4) != function) break;
+        const auto word = read<std::uint32_t>(reinterpret_cast<const void*>(address));
+        if ((word & 0x9f000000u) == 0x90000000u) {
+            const auto rd = word & 31u;
+            std::int64_t imm = (((word >> 5) & 0x7ffffu) << 2) | ((word >> 29) & 3u);
+            if (imm & 0x100000) imm -= 0x200000;
+            pages[rd] = static_cast<std::uintptr_t>(
+                static_cast<std::int64_t>(address & ~std::uintptr_t(0xfff)) + (imm << 12));
+            hasPage[rd] = true;
+        } else if ((word & 0xffc00000u) == 0x91000000u) {
+            const auto rd = word & 31u;
+            const auto rn = (word >> 5) & 31u;
+            const auto imm12 = (word >> 10) & 0xfffu;
+            if (hasPage[rn]) {
+                const auto candidate = pages[rn] + imm12;
+                if (isPrimaryVtable(candidate)) result = candidate;
+                else if (isPrimaryVtable(candidate + 16)) result = candidate + 16;
+            }
+            if (rd != rn) hasPage[rd] = false;
         }
     }
     return result;
@@ -174,16 +234,22 @@ bool Image::resolve(Targets& output) {
     Targets candidate;
     for (const auto& source : Patterns) {
         const auto name = EntryNames[static_cast<std::size_t>(source.entry)];
+        const bool optional = source.entry >= Entry::ParticleUpdate;
         const auto pattern = bytePattern(source.bytes);
         if (pattern.empty()) return false;
         std::uintptr_t match{};
         const auto matches = scan(pattern, match);
         if (matches != 1) {
-            log(ANDROID_LOG_ERROR, "signature rejected entry=%.*s matches=%zu expected=1", static_cast<int>(name.size()), name.data(), matches);
+            log(optional ? ANDROID_LOG_WARN : ANDROID_LOG_ERROR, "signature rejected entry=%.*s matches=%zu expected=1", static_cast<int>(name.size()), name.data(), matches);
+            if (optional) continue;
             return false;
         }
         auto entry = functionEntry(match, pattern.size());
-        if (!entry) { log(ANDROID_LOG_ERROR, "signature unwind rejected entry=%zu anchor=%p", static_cast<std::size_t>(source.entry), reinterpret_cast<void*>(match)); return false; }
+        if (!entry) {
+            log(ANDROID_LOG_ERROR, "signature unwind rejected entry=%zu anchor=%p", static_cast<std::size_t>(source.entry), reinterpret_cast<void*>(match));
+            if (optional) continue;
+            return false;
+        }
         if (source.callOffset >= 0) {
             const auto offset = static_cast<std::size_t>(source.callOffset);
             if (offset > pattern.size() || pattern.size() - offset < 4) return false;
@@ -201,40 +267,8 @@ bool Image::resolve(Targets& output) {
         log(ANDROID_LOG_INFO, "signature resolved entry=%.*s address=%p anchor=%p bytes=%zu",
             static_cast<int>(name.size()), name.data(), reinterpret_cast<void*>(entry), reinterpret_cast<void*>(match), pattern.size());
     }
-    for (const auto entry : candidate.entries) if (!entry) return false;
-    const auto server = vtable("14ServerInstance");
-    const auto serverLevel = vtable("11ServerLevel");
-    const auto client = vtable("14ClientInstance");
-    const auto minecraft = vtable("9Minecraft");
-    const auto serverPlayer = vtable("12ServerPlayer");
-    const auto localPlayer = vtable("11LocalPlayer");
-    const auto systems = vtable("13EntitySystems");
-    const auto collection = vtable("N12_GLOBAL__N_127EntitySystemsCollectionAnon30DefaultEntitySystemsCollectionE");
-    const auto movementFlag = vtable("N4entt13basic_storageI32ActorMovementTickNeededComponent8EntityIdNSt6__ndk19allocatorIS1_EEEE");
-    const auto tickedFlag = vtable("N4entt13basic_storageI20ActorTickedComponent8EntityIdNSt6__ndk19allocatorIS1_EEEE");
-    const auto clientAnimation = vtable("24ClientAnimationComponent");
-    const auto actor = vtable("5Actor");
-    if (!server || !serverLevel || !client || !minecraft || !serverPlayer || !localPlayer || !systems || !collection ||
-        !movementFlag || !tickedFlag || !clientAnimation || !actor) {
-        log(ANDROID_LOG_ERROR, "native RTTI guard rejected: required primary vtable missing or ambiguous"); return false;
-    }
-    if (!contains(serverLevel, (layout::ServerSubTickSlot + 1) * 8, PF_R) ||
-        !contains(serverPlayer, (layout::ActorNormalTickSlot + 1) * 8, PF_R) ||
-        !contains(localPlayer, (layout::ActorNormalTickSlot + 1) * 8, PF_R) ||
-        !contains(client, (layout::GuiGetterSlot + 1) * 8, PF_R) ||
-        !contains(systems, 6 * 8, PF_R) || !contains(collection, (layout::SystemObjectSlot + 1) * 8, PF_R) ||
-        !contains(clientAnimation, (layout::EnsureClientAnimationSlot + 1) * 8, PF_R) ||
-        !contains(actor, 27 * 8, PF_R)) return false;
-    if (read<std::uintptr_t>(reinterpret_cast<const void*>(serverLevel + layout::WorldTickSlot * 8)) !=
-        candidate.entries[static_cast<std::size_t>(Entry::WorldTick)]) return false;
-    if (read<std::uintptr_t>(reinterpret_cast<const void*>(serverPlayer + layout::ActorNormalTickSlot * 8)) !=
-        candidate.entries[static_cast<std::size_t>(Entry::ServerPlayerTick)]) return false;
-    if (read<std::uintptr_t>(reinterpret_cast<const void*>(localPlayer + layout::ActorNormalTickSlot * 8)) !=
-        candidate.entries[static_cast<std::size_t>(Entry::LocalPlayerTick)]) return false;
-    if (read<std::uintptr_t>(reinterpret_cast<const void*>(minecraft)) !=
-        candidate.entries[static_cast<std::size_t>(Entry::MinecraftDestroy)]) return false;
-    if (read<std::uintptr_t>(reinterpret_cast<const void*>(clientAnimation + layout::EnsureClientAnimationSlot * 8)) !=
-        candidate.entries[static_cast<std::size_t>(Entry::EnsureClientAnimation)]) return false;
+    for (std::size_t index = 0; index < candidate.entries.size(); ++index)
+        if (!candidate.entries[index] && static_cast<Entry>(index) < Entry::ParticleUpdate) return false;
     const auto usesLoad = [&](std::uintptr_t function, std::size_t member, std::size_t scale, std::size_t limit) {
         for (std::size_t offset = 0; offset + 4 <= limit; offset += 4) {
             const auto address = function + offset;
@@ -248,14 +282,78 @@ bool Image::resolve(Targets& output) {
         return false;
     };
     const auto addressOf = [&](Entry entry) { return candidate.entries[static_cast<std::size_t>(entry)]; };
+    const auto resolveAnchor = [&](std::string_view text) -> std::uintptr_t {
+        const auto pattern = bytePattern(text);
+        if (pattern.empty()) return 0;
+        std::uintptr_t match{};
+        if (scan(pattern, match) != 1) return 0;
+        return functionEntry(match, pattern.size());
+    };
+    bool serverCaller{}, clientCaller{};
+    std::uintptr_t clientUpdater{};
+    for (const auto& segment : segments) {
+        if (!(segment.flags & PF_X) || segment.end - segment.begin < 8) continue;
+        for (auto address = (segment.begin + 7) & ~std::uintptr_t(3); address <= segment.end - 4; address += 4) {
+            const auto word = read<std::uint32_t>(reinterpret_cast<const void*>(address));
+            if ((word & 0xfc000000u) != 0x94000000u) continue;
+            std::int64_t displacement = word & 0x03ffffffu;
+            if (displacement & 0x02000000) displacement -= 0x04000000;
+            const auto destination = static_cast<std::uintptr_t>(static_cast<std::int64_t>(address) + displacement * 4);
+            if (destination != addressOf(Entry::MinecraftUpdate)) continue;
+            const auto load = read<std::uint32_t>(reinterpret_cast<const void*>(address - 4));
+            if ((load & 0xffc0001fu) != 0xf9400000u) continue;
+            const auto member = ((load >> 10) & 0xfffu) * 8;
+            if (member == layout::ClientMinecraft) {
+                clientCaller = true;
+                if (const auto owner = functionEntry(address, 4)) clientUpdater = owner;
+            }
+            if (member == layout::ServerMinecraft) {
+                const auto owner = functionEntry(address, 4);
+                if (owner && usesLoad(owner, layout::ServerWakeInterval, 8, 4096)) serverCaller = true;
+            }
+        }
+    }
+    if (!serverCaller || !clientCaller || !clientUpdater) return false;
+    const auto serverSlot0 = resolveAnchor(ServerInstanceSlot0Pattern);
+    const auto serverSubTick = resolveAnchor(ServerSubTickPattern);
+    const auto catchupAnchor = resolveAnchor(MovementCatchupPattern);
+    const auto collectionCreate = resolveAnchor(EntitySystemsCollectionCreatePattern);
+    const auto server = vtableBySlot(0, serverSlot0);
+    const auto serverLevel = vtableBySlot(layout::ServerSubTickSlot, serverSubTick);
+    const auto client = vtableBySlot(11, clientUpdater);
+    const auto minecraft = vtableBySlot(0, addressOf(Entry::MinecraftDestroy));
+    const auto localPlayer = vtableBySlot(layout::ActorNormalTickSlot, addressOf(Entry::LocalPlayerTick));
+    const auto systems = vtableBySlot(layout::MovementCatchupSlot, catchupAnchor);
+    const auto collection = vtableFromFunction(collectionCreate, 256);
+    const auto movementFlag = vtableFromFunction(addressOf(Entry::MovementFlagPool), 512);
+    const auto tickedFlag = vtableFromFunction(addressOf(Entry::ActorTickedPool), 512);
+    const auto clientAnimation = vtableBySlot(layout::EnsureClientAnimationSlot, addressOf(Entry::EnsureClientAnimation));
+    if (!server || !serverLevel || !client || !minecraft || !localPlayer || !systems || !collection ||
+        !movementFlag || !tickedFlag || !clientAnimation ||
+        !hasVtableSlot(layout::ActorNormalTickSlot, addressOf(Entry::ServerPlayerTick))) {
+        log(ANDROID_LOG_ERROR, "native vtable guard rejected: required primary vtable missing or ambiguous"); return false;
+    }
+    if (!contains(serverLevel, (layout::ServerSubTickSlot + 1) * 8, PF_R) ||
+        !contains(localPlayer, 27 * 8, PF_R) ||
+        !contains(client, (layout::GuiGetterSlot + 1) * 8, PF_R) ||
+        !contains(systems, 6 * 8, PF_R) || !contains(collection, (layout::SystemObjectSlot + 1) * 8, PF_R) ||
+        !contains(clientAnimation, (layout::EnsureClientAnimationSlot + 1) * 8, PF_R)) return false;
+    if (read<std::uintptr_t>(reinterpret_cast<const void*>(serverLevel + layout::WorldTickSlot * 8)) !=
+        addressOf(Entry::WorldTick)) return false;
+    if (read<std::uintptr_t>(reinterpret_cast<const void*>(localPlayer + layout::ActorNormalTickSlot * 8)) !=
+        addressOf(Entry::LocalPlayerTick)) return false;
+    if (read<std::uintptr_t>(reinterpret_cast<const void*>(minecraft)) !=
+        addressOf(Entry::MinecraftDestroy)) return false;
+    if (read<std::uintptr_t>(reinterpret_cast<const void*>(clientAnimation + layout::EnsureClientAnimationSlot * 8)) !=
+        addressOf(Entry::EnsureClientAnimation)) return false;
     for (const auto member : {layout::MinecraftCallbacks, layout::MinecraftSession,
         layout::MinecraftSimTimer, layout::MinecraftRealTimer})
         if (!usesLoad(addressOf(Entry::MinecraftUpdate), member, 8, 4096)) return false;
     if (!usesLoad(addressOf(Entry::WorldTick), layout::LevelClientSide, 1, 1024) ||
         !usesLoad(addressOf(Entry::ForEachPlayer), layout::LevelPlayers, 8, 512) ||
         !usesLoad(addressOf(Entry::PlayerMovementRate), 0x18, 8, 4096) ||
-        !usesLoad(addressOf(Entry::TimerReset), 0x60, 8, 128) ||
-        !usesLoad(addressOf(Entry::TimerAdvance), 0x60, 8, 128) ||
+        !usesLoad(addressOf(Entry::TimerReset), 0x50, 8, 128) ||
+        !usesLoad(addressOf(Entry::TimerAdvance), 0x50, 8, 128) ||
         !usesLoad(addressOf(Entry::InputFrame), layout::InputClient, 8, 1024) ||
         !usesLoad(addressOf(Entry::EnsureClientAnimation), layout::AnimationLastModel, 8, 512) ||
         !usesLoad(addressOf(Entry::RenderControllers), layout::AnimationRenderControllers, 8, 256) ||
@@ -276,7 +374,7 @@ bool Image::resolve(Targets& output) {
             read<std::uint32_t>(reinterpret_cast<const void*>(getter + 4)) == 0xd65f03c0u) initializedLayout = true;
     }
     if (!initializedLayout) return false;
-    const auto actorBaseTick = read<std::uintptr_t>(reinterpret_cast<const void*>(actor + 26 * 8));
+    const auto actorBaseTick = read<std::uintptr_t>(reinterpret_cast<const void*>(localPlayer + 26 * 8));
     bool actorAgeLayout{};
     for (std::size_t offset = 0; offset < 4096; offset += 4) {
         const auto address = actorBaseTick + offset;
@@ -306,28 +404,8 @@ bool Image::resolve(Targets& output) {
     if (!usesLoad(systemsGetter, layout::LevelSystemsManager, 8, 32) ||
         !usesLoad(catchup, layout::EntitySystemsCollection, 8, 512)) return false;
     const auto guiGetter = read<std::uintptr_t>(reinterpret_cast<const void*>(client + layout::GuiGetterSlot * 8));
-    if (!usesLoad(guiGetter, layout::ClientGui, 8, 128)) return false;
-    bool serverCaller{}, clientCaller{};
-    for (const auto& segment : segments) {
-        if (!(segment.flags & PF_X) || segment.end - segment.begin < 8) continue;
-        for (auto address = (segment.begin + 7) & ~std::uintptr_t(3); address <= segment.end - 4; address += 4) {
-            const auto word = read<std::uint32_t>(reinterpret_cast<const void*>(address));
-            if ((word & 0xfc000000u) != 0x94000000u) continue;
-            std::int64_t displacement = word & 0x03ffffffu;
-            if (displacement & 0x02000000) displacement -= 0x04000000;
-            const auto destination = static_cast<std::uintptr_t>(static_cast<std::int64_t>(address) + displacement * 4);
-            if (destination != addressOf(Entry::MinecraftUpdate)) continue;
-            const auto load = read<std::uint32_t>(reinterpret_cast<const void*>(address - 4));
-            if ((load & 0xffc0001fu) != 0xf9400000u) continue;
-            const auto member = ((load >> 10) & 0xfffu) * 8;
-            if (member == layout::ClientMinecraft) clientCaller = true;
-            if (member == layout::ServerMinecraft) {
-                const auto owner = functionEntry(address, 4);
-                if (owner && usesLoad(owner, layout::ServerWakeInterval, 8, 4096)) serverCaller = true;
-            }
-        }
-    }
-    if (!serverCaller || !clientCaller) return false;
+    if (!usesLoad(guiGetter, layout::ClientGui, 8, 128) ||
+        !usesLoad(guiGetter, layout::GuiValidity, 8, 128)) return false;
     const auto subTick = read<std::uintptr_t>(reinterpret_cast<const void*>(serverLevel + layout::ServerSubTickSlot * 8));
     bool managerLayout{};
     for (std::size_t offset = 0; offset < 4096; offset += 4) {
@@ -341,6 +419,28 @@ bool Image::resolve(Targets& output) {
         if (usesLoad(callee, layout::LevelPlayerManager, 8, 4096)) managerLayout = true;
     }
     if (!managerLayout) return false;
+    if (auto& particle = candidate.entries[static_cast<std::size_t>(Entry::ParticleUpdate)]; particle) {
+        bool capturesTime{};
+        for (std::size_t offset = 0; offset < 80; offset += 4) {
+            if (!contains(particle + offset, 4, PF_R | PF_X) || functionEntry(particle + offset, 4) != particle) break;
+            if (read<std::uint32_t>(reinterpret_cast<const void*>(particle + offset)) == 0x1e204008u) { capturesTime = true; break; }
+        }
+        if (!capturesTime || !usesLoad(particle, 0xb8, 8, 4096) ||
+            !usesLoad(particle, layout::ParticleHasLastTime, 1, 512) ||
+            !usesLoad(particle, layout::ParticleLastTime, 8, 512)) {
+            log(ANDROID_LOG_WARN, "particle time scaling disabled: ParticleUpdate guard rejected");
+            particle = 0;
+        }
+    }
+    if (auto& handHeight = candidate.entries[static_cast<std::size_t>(Entry::HandHeightTick)]; handHeight) {
+        if (!scalarAccess(Entry::HandHeightTick, layout::HandMainHeight, 0xbd400000u) ||
+            !scalarAccess(Entry::HandHeightTick, layout::HandMainOldHeight, 0xbd000000u) ||
+            !scalarAccess(Entry::HandHeightTick, layout::HandOffHeight, 0xbd400000u) ||
+            !scalarAccess(Entry::HandHeightTick, layout::HandOffOldHeight, 0xbd000000u)) {
+            log(ANDROID_LOG_WARN, "holding animation scaling disabled: HandHeightTick guard rejected");
+            handHeight = 0;
+        }
+    }
     candidate.serverVtable = reinterpret_cast<const void*>(server);
     candidate.serverLevelVtable = reinterpret_cast<const void*>(serverLevel);
     candidate.clientVtable = reinterpret_cast<const void*>(client);
@@ -355,4 +455,3 @@ bool Image::resolve(Targets& output) {
     return true;
 }
 }
-

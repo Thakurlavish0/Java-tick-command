@@ -1,0 +1,8 @@
+.xmake/
+build/
+bin/
+compile_commands.json
+*.so
+*.levipack
+*.mcmod
+*.zip

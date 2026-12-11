@@ -1,4 +1,5 @@
 #include "Runtime.hpp"
+#include "native/Sound.hpp"
 #include "Log.hpp"
 #include "native/Commands.hpp"
 #include "native/Entity.hpp"
@@ -25,6 +26,8 @@ void minecraftDestroy(void* object) { Runtime::get().destroy(object); }
 void tickWorld(void* object) { Runtime::get().worldTick(object); }
 void tickPlayer(void* object) { Runtime::get().playerTick(object); }
 void tickLocalPlayer(void* object) { Runtime::get().localPlayerTick(object); }
+void updateParticles(void* engine, float delta, bool flag) { Runtime::get().particleUpdate(engine, delta, flag); }
+void tickHandHeight(void* handState, void* player) { Runtime::get().handHeightTick(handState, player); }
 void tickMovement(void* systems, void* registry) { Runtime::get().movementCatchup(systems, registry); }
 void tickMovementRate(void* system, void* registry) { Runtime::get().movementRateTick(system, registry); }
 void timerAdvanceHook(void* timer, float delta) { Runtime::get().advanceTimer(timer, delta); }
@@ -131,7 +134,19 @@ bool Runtime::installHooks() {
         host.install(reinterpret_cast<void*>(added), reinterpret_cast<void*>(&actorAddedDispatch), reinterpret_cast<void**>(&actorAddedOriginal));
     if (!complete) {
         host.removeAll();
+        Sound::get().forget();
         return false;
+    }
+    Sound::get().install(host);
+    if (const auto particles = targets.entries[static_cast<std::size_t>(Entry::ParticleUpdate)]; particles) {
+        if (add(Entry::ParticleUpdate, reinterpret_cast<void*>(&updateParticles), reinterpret_cast<void**>(&particleOriginal)))
+            log(ANDROID_LOG_INFO, "particle time scaling hook installed address=%p", reinterpret_cast<void*>(particles));
+        else log(ANDROID_LOG_WARN, "particle time scaling unavailable: hook install failed");
+    }
+    if (const auto handHeight = targets.entries[static_cast<std::size_t>(Entry::HandHeightTick)]; handHeight) {
+        if (add(Entry::HandHeightTick, reinterpret_cast<void*>(&tickHandHeight), reinterpret_cast<void**>(&handHeightOriginal)))
+            log(ANDROID_LOG_INFO, "holding animation scaling hook installed address=%p", reinterpret_cast<void*>(handHeight));
+        else log(ANDROID_LOG_WARN, "holding animation scaling unavailable: hook install failed");
     }
     installed = true;
     log(ANDROID_LOG_INFO, "TC-SPAWN-6 hooks installed; native render model arguments stay caller-owned; logs use tag TickCommand");
@@ -153,6 +168,7 @@ bool Runtime::disable() {
     std::scoped_lock lock(lifecycleMutex);
     active.store(false, std::memory_order_release);
     renderLevel.store(nullptr, std::memory_order_release);
+    setPace(1.0f, 1.0f);
     epoch.fetch_add(1, std::memory_order_acq_rel);
     log(ANDROID_LOG_INFO, "disabled; native hooks passive, timers restore on owning update");
     {
@@ -682,6 +698,117 @@ void Runtime::playerTick(void* player) {
     playerTickOriginal(player);
 }
 
+void Runtime::setPace(float soundScale, float particles) {
+    Sound::get().ensureInstalled(host);
+    Sound::get().setScale(soundScale);
+    if (!std::isfinite(particles)) particles = 1.0f;
+    particleScale.store(std::clamp(particles, 0.0f, 5.0f), std::memory_order_release);
+    if (!std::isfinite(soundScale)) soundScale = 1.0f;
+    handScale.store(std::clamp(soundScale, 0.05f, 5.0f), std::memory_order_release);
+}
+
+void Runtime::handHeightTick(void* handState, void* player) {
+    const auto original = handHeightOriginal;
+    if (!original) return;
+    const auto pace = handScale.load(std::memory_order_acquire);
+    if (!handState || !player || !active.load(std::memory_order_acquire) ||
+        player != client.player || !std::isfinite(pace) || std::abs(pace - 1.0f) < 0.001f) {
+        client.lastHandTick = Clock::time_point{};
+        original(handState, player);
+        return;
+    }
+    const auto now = Clock::now();
+    double dt = 0.05;
+    if (client.lastHandTick != Clock::time_point{}) {
+        dt = std::chrono::duration<double>(now - client.lastHandTick).count();
+    }
+    client.lastHandTick = now;
+    dt = std::clamp(dt, 0.001, pace < 1.0f ? 1.5 : 0.25);
+    const double factor = std::clamp(dt * 20.0 * static_cast<double>(pace), 0.01, 8.0);
+    if (std::abs(factor - 1.0) <= 0.02) {
+        original(handState, player);
+        return;
+    }
+    const auto runSubStep = [&](double sub) {
+        const float oldMain = read<float>(handState, layout::HandMainHeight);
+        const float oldOff = read<float>(handState, layout::HandOffHeight);
+        const float step = static_cast<float>(0.4 * sub);
+        const bool guardMain = std::isfinite(oldMain) && oldMain >= 0.1f && (oldMain - step) >= 0.1f;
+        const bool guardOff = std::isfinite(oldOff) && oldOff >= 0.1f && (oldOff - step) >= 0.1f;
+        const float tempMain = guardMain ? std::max(oldMain, 0.6f) : oldMain;
+        const float tempOff = guardOff ? std::max(oldOff, 0.6f) : oldOff;
+        if (guardMain) write(handState, layout::HandMainHeight, tempMain);
+        if (guardOff) write(handState, layout::HandOffHeight, tempOff);
+        original(handState, player);
+        const float afterMain = read<float>(handState, layout::HandMainHeight);
+        const float afterOff = read<float>(handState, layout::HandOffHeight);
+        const auto computeScaled = [&](float orig, float temp, float after) {
+            if (!std::isfinite(orig) || !std::isfinite(after)) return after;
+            if (after < temp - 1e-6f) return std::max(0.0f, orig - step);
+            if (after > temp + 1e-6f) return std::min(1.0f, orig + step);
+            return orig;
+        };
+        write(handState, layout::HandMainOldHeight, oldMain);
+        write(handState, layout::HandMainHeight, computeScaled(oldMain, tempMain, afterMain));
+        write(handState, layout::HandOffOldHeight, oldOff);
+        write(handState, layout::HandOffHeight, computeScaled(oldOff, tempOff, afterOff));
+    };
+    if (factor < 1.0) {
+        runSubStep(factor);
+        return;
+    }
+    const float startMain = read<float>(handState, layout::HandMainHeight);
+    const float startOff = read<float>(handState, layout::HandOffHeight);
+    const int whole = static_cast<int>(std::floor(factor));
+    const double frac = factor - static_cast<double>(whole);
+    bool mainReversed = false, offReversed = false;
+    int mainDir = 0, offDir = 0;
+    const auto trackDir = [](float before, float after, int& dir, bool& reversed) {
+        const int d = (after > before + 1e-6f) ? 1 : (after < before - 1e-6f ? -1 : 0);
+        if (d != 0) {
+            if (dir != 0 && d != dir) reversed = true;
+            dir = d;
+        }
+    };
+    for (int i = 0; i < whole; ++i) {
+        const float bM = read<float>(handState, layout::HandMainHeight);
+        const float bO = read<float>(handState, layout::HandOffHeight);
+        original(handState, player);
+        trackDir(bM, read<float>(handState, layout::HandMainHeight), mainDir, mainReversed);
+        trackDir(bO, read<float>(handState, layout::HandOffHeight), offDir, offReversed);
+    }
+    if (frac > 0.01) {
+        const float bM = read<float>(handState, layout::HandMainHeight);
+        const float bO = read<float>(handState, layout::HandOffHeight);
+        runSubStep(frac);
+        trackDir(bM, read<float>(handState, layout::HandMainHeight), mainDir, mainReversed);
+        trackDir(bO, read<float>(handState, layout::HandOffHeight), offDir, offReversed);
+    }
+    if (!mainReversed && std::isfinite(startMain)) write(handState, layout::HandMainOldHeight, startMain);
+    if (!offReversed && std::isfinite(startOff)) write(handState, layout::HandOffOldHeight, startOff);
+}
+
+void Runtime::particleUpdate(void* engine, float delta, bool flag) {
+    const auto original = particleOriginal;
+    if (!original) return;
+    const auto scale = particleScale.load(std::memory_order_acquire);
+    if (!flag && scale <= 0.0001f) {
+        original(engine, 0.0f, true);
+        return;
+    }
+    if (engine && !flag && scale != 1.0f &&
+        read<std::uint8_t>(engine, layout::ParticleHasLastTime) != 0) {
+        const auto now = std::chrono::steady_clock::now().time_since_epoch().count();
+        const auto prev = read<std::int64_t>(engine, layout::ParticleLastTime);
+        const auto elapsed = now - prev;
+        if (elapsed > 0 && elapsed < 2000000000LL) {
+            const auto scaled = static_cast<std::int64_t>(static_cast<double>(elapsed) * static_cast<double>(scale));
+            write<std::int64_t>(engine, layout::ParticleLastTime, now - scaled);
+        }
+    }
+    original(engine, scale != 1.0f && std::isfinite(delta) ? delta * scale : delta, flag);
+}
+
 void Runtime::localPlayerTick(void* player) {
     if (updatingClient && player == client.player) ++client.diagnostics.normal;
     localTickOriginal(player);
@@ -709,16 +836,22 @@ void Runtime::advanceTimer(void* timer, float delta) {
     const auto elapsed = std::clamp(static_cast<double>(ticks) + alpha - previous, 0.0, 20.0);
     client.nativeAlpha = alpha;
     if (!std::isfinite(alpha) || !std::isfinite(nativeRate) || nativeRate <= 0 ||
-        !active.load(std::memory_order_acquire)) { client.slowClock = false; return; }
+        !active.load(std::memory_order_acquire)) { client.slowClock = false; setPace(1.0f, 1.0f); return; }
     const auto state = snapshot();
     if (!state.available || state.generation != client.generation || !client.movementReady || stepping >= 0) {
         client.slowClock = false;
         client.phase = alpha;
         client.inputHandler = nullptr;
+        setPace(1.0f, 1.0f);
         return;
     }
     client.inputClock += elapsed * 20.0 / nativeRate;
     const auto rate = state.frozen || state.sprinting ? 20.0f : std::min(20.0f, state.rate);
+    {
+        const auto pace = state.frozen ? 1.0f :
+            (state.sprinting ? std::max(2.0f, state.rate / nativeRate) : state.rate / nativeRate);
+        setPace(pace, state.frozen ? 0.0f : pace);
+    }
     ++client.diagnostics.timerFrames;
     if (rate >= nativeRate) {
         client.slowClock = false;
@@ -986,6 +1119,7 @@ void Runtime::destroy(void* minecraft) {
     }
     if (minecraft == client.minecraft) {
         renderLevel.store(nullptr, std::memory_order_release);
+        setPace(1.0f, 1.0f);
         log(ANDROID_LOG_INFO, "client Minecraft destroyed mc=%p level=%p", minecraft, client.level);
         client = {};
     }
