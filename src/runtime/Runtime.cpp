@@ -32,6 +32,7 @@ void tickMovement(void* systems, void* registry) { Runtime::get().movementCatchu
 void tickMovementRate(void* system, void* registry) { Runtime::get().movementRateTick(system, registry); }
 void timerAdvanceHook(void* timer, float delta) { Runtime::get().advanceTimer(timer, delta); }
 void updateInputFrame(void* handler, float alpha) { Runtime::get().inputFrame(handler, alpha); }
+void turnPlayer(void* player, TurnDelta* delta) { Runtime::get().turn(player, delta); }
 void* prepareActorRender(void* animation, void* data, void* context, const NativeModelReference* model, float alpha) {
     return Runtime::get().renderSetup(animation, data, context, model, alpha);
 }
@@ -147,6 +148,11 @@ bool Runtime::installHooks() {
         if (add(Entry::HandHeightTick, reinterpret_cast<void*>(&tickHandHeight), reinterpret_cast<void**>(&handHeightOriginal)))
             log(ANDROID_LOG_INFO, "holding animation scaling hook installed address=%p", reinterpret_cast<void*>(handHeight));
         else log(ANDROID_LOG_WARN, "holding animation scaling unavailable: hook install failed");
+    }
+    if (const auto turnTarget = targets.entries[static_cast<std::size_t>(Entry::LocalPlayerTurn)]; turnTarget) {
+        if (add(Entry::LocalPlayerTurn, reinterpret_cast<void*>(&turnPlayer), reinterpret_cast<void**>(&turnOriginal)))
+            log(ANDROID_LOG_INFO, "camera scaling hook installed address=%p", reinterpret_cast<void*>(turnTarget));
+        else log(ANDROID_LOG_WARN, "camera scaling unavailable: hook install failed");
     }
     installed = true;
     log(ANDROID_LOG_INFO, "TC-SPAWN-6 hooks installed; native render model arguments stay caller-owned; logs use tag TickCommand");
@@ -889,6 +895,18 @@ void Runtime::inputFrame(void* handler, float alpha) {
         ++client.diagnostics.lookFrames;
     }
     inputFrameOriginal(handler, alpha);
+}
+
+void Runtime::turn(void* player, TurnDelta* delta) {
+    const auto original = turnOriginal;
+    if (!original) return;
+    const auto scale = std::min(1.0f, handScale.load(std::memory_order_acquire));
+    if (!delta || !active.load(std::memory_order_acquire) || player != client.player || scale >= 0.999f) {
+        original(player, delta);
+        return;
+    }
+    TurnDelta scaled{delta->x * scale, delta->y * scale};
+    original(player, &scaled);
 }
 
 void Runtime::playerManagerTick(void* manager, const std::uint64_t& tick) {

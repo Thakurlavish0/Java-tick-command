@@ -4,7 +4,7 @@ set_languages("cxx20")
 set_allowedplats("android")
 set_allowedarchs("arm64-v8a")
 add_rules("mode.release", "mode.debug")
-set_version("1.0.6")
+set_version("1.0.7")
 local root = os.projectdir()
 
 target("TickCommand")

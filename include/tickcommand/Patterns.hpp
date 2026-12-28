@@ -6,7 +6,7 @@
 
 namespace tickcommand {
 struct Pattern { Entry entry; std::string_view bytes; std::ptrdiff_t callOffset; };
-inline constexpr std::array<Pattern, 26> Patterns{{
+inline constexpr std::array<Pattern, 27> Patterns{{
     {Entry::MinecraftUpdate,
         "?? ?? ?? D1 ?? ?? ?? A9 ?? ?? ?? A9 ?? ?? ?? A9 "
         "?? ?? ?? A9 ?? ?? ?? A9 ?? ?? ?? A9 ?? ?? ?? 91 "
@@ -113,6 +113,10 @@ inline constexpr std::array<Pattern, 26> Patterns{{
         "08 17 40 F9 A8 03 1F F8 00 9C 40 BD 00 A0 00 BD "
         "E0 03 01 AA E1 03 1F 2A ?? ?? ?? ?? 79 9A 40 B9 "
         "F5 03 00 AA E0 03 14 AA ?? ?? ?? ?? A8 8A 40 39 "
-        "69 8A 40 39 08 10 2E 1E F6 03 00 2A", -1}
+        "69 8A 40 39 08 10 2E 1E F6 03 00 2A", -1},
+    {Entry::LocalPlayerTurn,
+        "FF C3 02 D1 E9 23 06 6D FD 7B 07 A9 F8 5F 08 A9 "
+        "F6 57 09 A9 F4 4F 0A A9 FD C3 01 91 56 D0 3B D5 "
+        "F3 03 00 AA F4 03 01 AA C8 16 40 F9 A8 83 1E F8", -1}
 }};
 }
