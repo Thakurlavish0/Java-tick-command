@@ -38,6 +38,7 @@ enum class Entry : std::size_t {
     RenderControllers,
     ParticleUpdate,
     HandHeightTick,
+    LocalPlayerTurn,
     Count
 };
 
@@ -46,7 +47,7 @@ inline constexpr std::array<std::string_view, static_cast<std::size_t>(Entry::Co
     "ClientMessage", "ForEachPlayer", "PlayerManagerTick", "PlayerMovementRate", "TimerReset", "LocalPlayerTick",
     "MovementFlagPool", "GetVehicle", "PlayerBob", "PlayerBobPassenger", "SendPlayerInput", "ActorTickedPool",
     "ItemUseDuration", "TimerAdvance", "InputFrame", "RenderSetup", "EnsureClientAnimation", "RenderControllers",
-    "ParticleUpdate", "HandHeightTick"
+    "ParticleUpdate", "HandHeightTick", "LocalPlayerTurn"
 };
 
 struct Targets {
@@ -87,6 +88,8 @@ struct NativeModelReference {
     const void* object;
     const void* control;
 };
+struct TurnDelta { float x, y; };
+using TurnFn = void (*)(void*, TurnDelta*);
 using RenderSetupFn = void* (*)(void*, void*, void*, const NativeModelReference*, float);
 using RenderControllersFn = void (*)(void*, const NativeModelReference*, void*);
 

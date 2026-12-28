@@ -3,7 +3,7 @@
   "name": "TickCommand",
   "author": "MrPokeG, Lavish Thakur",
   "description": "Java-style tick controls for local Minecraft Bedrock worlds.",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "minecraft_versions": [
     "1.26.7x.x"
   ],

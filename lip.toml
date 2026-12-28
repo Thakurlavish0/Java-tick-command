@@ -1,6 +1,6 @@
 format = 4
 id = "github.com/Thakurlavish0/Java-tick-command"
-version = "1.0.6"
+version = "1.0.7"
 
 [info]
 name = "TickCommand"

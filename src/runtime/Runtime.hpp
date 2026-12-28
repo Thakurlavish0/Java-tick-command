@@ -29,6 +29,7 @@ public:
     void movementRateTick(void*, void*);
     void advanceTimer(void*, float);
     void inputFrame(void*, float);
+    void turn(void*, TurnDelta*);
     void playerManagerTick(void*, const std::uint64_t&);
     void sendCommand(void*, void*);
     void availableCommands(void*, void*, void*, std::shared_ptr<void>&);
@@ -145,6 +146,7 @@ private:
     HandHeightTickFn handHeightOriginal{};
     FrameFn timerOriginal{};
     FrameFn inputFrameOriginal{};
+    TurnFn turnOriginal{};
     RenderSetupFn renderSetupOriginal{};
     PlayerManagerTickFn managerOriginal{};
     SendCommandFn sendOriginal{};
