@@ -1,13 +1,13 @@
 # TickCommand
 
-Java-style `/tick` controls (`rate`, `freeze`, `unfreeze`, `step`, `sprint`, `query`) for local Minecraft Bedrock 1.26.70 worlds on Android ARM64, with tick-scaled particles, FMOD audio pitch, and first-person item holding animation.
+Java-style `/tick` controls (`rate`, `freeze`, `unfreeze`, `step`, `sprint`, `query`) for local Minecraft Bedrock 1.26.71 worlds on Android ARM64, with tick-scaled particles, FMOD audio pitch, and first-person item holding animation.
 
 ## Installation
 
 1. Install LeviLauncher.
 2. Download the latest `TickCommand.mcmod` release (or install via LeviMC / `lip`).
 3. Import `TickCommand.mcmod` from LeviLauncher's mod manager and enable it.
-4. Launch Minecraft 1.26.70 through LeviLauncher.
+4. Launch Minecraft 1.26.71 through LeviLauncher.
 
 ## Building
 
